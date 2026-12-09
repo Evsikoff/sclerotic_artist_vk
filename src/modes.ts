@@ -22,9 +22,15 @@ export function goalText(round: number): string {
   return round < LAST_ROUND ? `Чтобы открыть раунд ${round + 1}, ${need}` : `Чтобы пройти игру, ${need}`;
 }
 
-/** Небольшая плашка режима: значок, название и баллы. */
-export function modeTag(r: Rules): HTMLElement {
-  return h('span', { class: `mode-tag ${r.mode}` }, modeIcon(r.mode), h('b', {}, MODE_NAMES[r.mode]), h('small', {}, modeDetails(r)));
+/** Небольшая плашка режима для таблицы: значок, баллы и задержка. Название режима — в легенде над таблицей. */
+function modeTag(r: Rules): HTMLElement {
+  return h(
+    'span',
+    { class: `mode-tag ${r.mode}`, 'aria-label': `${MODE_NAMES[r.mode]}, ${modeDetails(r)}` },
+    modeIcon(r.mode),
+    h('b', {}, rewardText(r)),
+    r.mode === 'timed' && h('small', {}, `${r.delay} с`),
+  );
 }
 
 export interface ModePicker {
@@ -73,9 +79,11 @@ export function modePicker(round: number, onChange: (rules: Rules) => void = () 
 
 /** Таблица ступеней сложности: какие раунды в каком режиме, баллы и сколько слов нужно отгадать. */
 export function tierTable(): HTMLElement {
+  const legend = (mode: Mode) => h('span', { class: `mode-legend ${mode}` }, modeIcon(mode), MODE_NAMES[mode].toLowerCase());
   return h(
     'div',
     { class: 'tiers' },
+    h('div', { class: 'tiers-legend' }, legend('calm'), legend('timed')),
     h('div', { class: 'tier tier-head' }, h('small', {}, 'Раунды'), h('small', {}, 'Режим и баллы'), h('small', {}, 'Отгадать')),
     ...TIERS.map((t) =>
       h(

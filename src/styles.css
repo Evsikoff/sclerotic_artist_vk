@@ -721,33 +721,30 @@ button.mode-option:active {
 }
 
 .mode-tag {
-  display: inline-grid;
-  grid-template-columns: auto auto;
+  display: inline-flex;
   align-items: center;
-  column-gap: 5px;
+  gap: 5px;
   padding: 4px 9px 4px 6px;
   border-radius: 12px;
   background: var(--accent-tint);
   color: var(--ink);
-  text-align: left;
-  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .mode-tag .icon {
-  grid-row: span 2;
   font-size: 18px;
   color: var(--accent);
 }
 
 .mode-tag b {
-  font-size: 0.8rem;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .mode-tag small {
   font-size: 0.72rem;
   font-weight: 700;
   color: var(--ink-soft);
-  white-space: nowrap;
 }
 
 .mode-tag.calm {
@@ -766,6 +763,38 @@ button.mode-option:active {
   color: #b5651d;
 }
 
+/* Легенда над таблицей: какой значок — какой режим. */
+.tiers-legend {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.mode-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px 4px 7px;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.mode-legend .icon {
+  font-size: 18px;
+}
+
+.mode-legend.calm .icon {
+  color: #127a6c;
+}
+
+.mode-legend.timed .icon {
+  color: #b5651d;
+}
+
 .tiers {
   display: grid;
   gap: 6px;
@@ -774,7 +803,7 @@ button.mode-option:active {
 
 .tier {
   display: grid;
-  grid-template-columns: 3.2em minmax(0, 1fr) 3em;
+  grid-template-columns: 3.7em minmax(0, 1fr) 3em;
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
