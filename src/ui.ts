@@ -33,10 +33,17 @@ const ICONS = {
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2.5h4"/>',
   cup: '<path d="M4.5 10h12v3.5a5.5 5.5 0 0 1-5.5 5.5h-1a5.5 5.5 0 0 1-5.5-5.5z"/><path d="M16.5 11.5h1.3a2.5 2.5 0 0 1 0 5h-1.8"/><path d="M8.5 3.5c-.9 1.1.9 2.1 0 3.2M12.5 3.5c-.9 1.1.9 2.1 0 3.2"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  flame: '<path d="M12 21.5c4 0 6.8-2.7 6.8-6.5 0-3.8-2.7-5.9-4-9.2-.4 2.2-1.5 3.5-2.8 4 .3-2.8-1-5.4-3.2-7.1.2 3.2-2.5 5.4-3.8 8-.6 1.3-1 2.7-1 4.3 0 3.8 3 6.5 8 6.5z" fill="currentColor" stroke="none"/><path d="M12 21.5c-1.9 0-3.2-1.3-3.2-3.1 0-1.9 1.6-2.9 2.4-4.6.9 1 2 1.8 2.4 3.1.7-.4 1.1-1 1.3-1.8.6.9.9 1.9.9 3 0 2-1.6 3.4-3.8 3.4z" fill="#fff3c4" stroke="none"/>',
+  brush: '<path d="M19.5 4.5 11 13l-1.5-1.5L18 3z"/><path d="M9.5 11.5 12.5 14.5"/><path d="M9 13c-2.3 0-3.8 1.5-3.8 3.6 0 1.6-.8 2.6-1.7 3.1 3.5.9 8.5-.3 8.5-4z" fill="currentColor"/>',
+  palette: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.5 0 2.1-1 1.6-2.2-.5-1.2.3-2.4 1.6-2.4h2.2a3.1 3.1 0 0 0 3.1-3.1C20.5 7.2 16.7 3.5 12 3.5z"/><circle cx="7.6" cy="11.2" r="1.3" fill="currentColor"/><circle cx="10.4" cy="7.4" r="1.3" fill="currentColor"/><circle cx="15" cy="7.6" r="1.3" fill="currentColor"/>',
+  frame: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="m6.5 16.5 4-5 3 3.5 2-2.2 2.5 3.7"/><circle cx="15.5" cy="8.8" r="1.4"/>',
+  crown: '<path d="M5 17.5 3.5 7.5l5 4.2L12 5l3.5 6.7 5-4.2-1.5 10z" fill="currentColor" fill-opacity="0.25"/><path d="M5 20.5h14"/>',
   pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="m14 7 3 3"/>',
 };
 
-export function icon(name: keyof typeof ICONS): SVGElement {
+export type IconName = keyof typeof ICONS;
+
+export function icon(name: IconName): SVGElement {
   const tpl = document.createElement('template');
   tpl.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
   return tpl.content.firstElementChild as SVGElement;

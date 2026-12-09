@@ -23,8 +23,11 @@ export interface Rules {
 export interface Tier {
   first: number;
   last: number;
-  /** Сколько верных ответов из QUIZ_SIZE открывает следующий раунд. */
-  pass: number;
+  /**
+   * Сколько верных ответов из QUIZ_SIZE нужно на одну, две и три звезды.
+   * Одна звезда — раунд пройден и открывает следующий.
+   */
+  stars: [number, number, number];
   /** Доступные режимы; если их два, режим выбирает игрок. */
   modes: Rules[];
 }
@@ -33,13 +36,16 @@ const CALM: Rules = { mode: 'calm', right: 1, wrong: 1, delay: 0 };
 
 /** Кривая сложности игры. */
 export const TIERS: Tier[] = [
-  { first: 1, last: 4, pass: 2, modes: [CALM] },
-  { first: 5, last: 8, pass: 5, modes: [CALM, { mode: 'timed', right: 2, wrong: 1, delay: 4 }] },
-  { first: 9, last: 12, pass: 6, modes: [CALM, { mode: 'timed', right: 3, wrong: 2, delay: 3 }] },
-  { first: 13, last: 16, pass: 7, modes: [{ mode: 'timed', right: 4, wrong: 3, delay: 3 }] },
+  { first: 1, last: 4, stars: [2, 5, 8], modes: [CALM] },
+  { first: 5, last: 8, stars: [5, 7, 9], modes: [CALM, { mode: 'timed', right: 2, wrong: 1, delay: 4 }] },
+  { first: 9, last: 12, stars: [6, 8, 9], modes: [CALM, { mode: 'timed', right: 3, wrong: 2, delay: 3 }] },
+  { first: 13, last: 16, stars: [7, 8, 9], modes: [{ mode: 'timed', right: 4, wrong: 3, delay: 3 }] },
 ];
 
 export const tierOf = (round: number): Tier => TIERS.find((t) => round <= t.last) ?? TIERS[TIERS.length - 1];
+
+/** Сколько верных ответов нужно, чтобы пройти раунд и открыть следующий. */
+export const passOf = (round: number) => tierOf(round).stars[0];
 
 /** Правила раунда в выбранном режиме; если этого режима в раунде нет — в том, что есть. */
 export function rulesFor(round: number, mode: Mode): Rules {
