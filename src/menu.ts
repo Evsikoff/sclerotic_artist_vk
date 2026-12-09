@@ -1,22 +1,17 @@
 import logoUrl from '../images/logo.png';
 import { audio } from './audio';
-import { QUIZ_SIZE, ROUNDS, delayClass, type RoundInfo } from './content';
+import { QUIZ_SIZE, ROUNDS, rulesFor, themeClass, themeOf, tierOf, type Mode, type RoundInfo, type Rules } from './content';
+import { MODE_NAMES, goalText, modePicker } from './modes';
 import { progress } from './progress';
-import { showTutorial } from './tutorial';
-import { h, icon, points, seconds, setScreen, signed } from './ui';
-
-export interface MenuChoice {
-  /** 0 — обучение. */
-  round: number;
-  /** Переигровка пройденного раунда: перед ней показывается реклама. */
-  replay: boolean;
-}
+import type { RoundStart } from './round';
+import { h, icon, points, setScreen, showLayer, signed } from './ui';
 
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-export function showMenu(): Promise<MenuChoice> {
+/** Главный экран. Промис — какой раунд начать и в каком режиме; раунд 0 — обучение. */
+export function showMenu(): Promise<RoundStart> {
   return new Promise((resolve) => {
-    const play = (round: number, replay = false) => resolve({ round, replay });
+    const play = (round: number, mode: Mode = 'calm') => resolve({ round, mode });
 
     const render = () => {
       const next = progress.nextRound();
@@ -31,51 +26,70 @@ export function showMenu(): Promise<MenuChoice> {
 
       const list = played.length
         ? [
-            h('h3', { class: 'section-title' }, 'Пройденные раунды'),
-            h('ul', { class: 'round-list' }, ...played.map((r) => roundItem(r, () => play(r.round, true)))),
+            h('h3', { class: 'section-title' }, 'Сыгранные раунды'),
+            h('ul', { class: 'round-list' }, ...played.map((r) => roundItem(r, () => replay(r.round)))),
           ]
         : [];
 
-      setScreen(
+      const screen = h(
+        'div',
+        { class: 'screen menu paper-bg' },
         h(
           'div',
-          { class: 'screen menu paper-bg' },
+          { class: 'menu-inner' },
+          h('img', { class: 'menu-logo', src: logoUrl, alt: 'Художник-склеротик' }),
           h(
             'div',
-            { class: 'menu-inner' },
-            h('img', { class: 'menu-logo', src: logoUrl, alt: 'Художник-склеротик' }),
-            h(
-              'div',
-              { class: 'score-pill' },
-              h('span', { class: 'score-star' }, icon('star')),
-              h('b', {}, signed(progress.score).replace('+', '')),
-              points(progress.score),
-            ),
-            nextCard(next, played.length > 0, play, skipLesson),
-            h(
-              'div',
-              { class: 'help-row' },
-              next !== 0 && h('button', { class: 'help-btn', onclick: () => play(0) }, icon('pencil'), 'Обучение'),
-              h('button', { class: 'help-btn', onclick: () => void showTutorial() }, icon('film'), 'Видео-урок'),
-            ),
-            ...list,
+            { class: 'score-pill' },
+            h('span', { class: 'score-star' }, icon('star')),
+            h('b', {}, signed(progress.score).replace('+', '')),
+            points(progress.score),
           ),
+          nextCard(next, played.length > 0, play, skipLesson),
+          next !== 0 &&
+            h('div', { class: 'help-row' }, h('button', { class: 'help-btn', onclick: () => play(0) }, icon('pencil'), 'Обучение')),
+          ...list,
         ),
       );
+
+      /** Переигровка из списка: в раундах с выбором режима сначала спрашиваем режим. */
+      const replay = (round: number) => {
+        if (tierOf(round).modes.length === 1) {
+          play(round, tierOf(round).modes[0].mode);
+          return;
+        }
+        const picker = modePicker(round);
+        const dialog = h(
+          'div',
+          { class: 'overlay' },
+          h(
+            'div',
+            { class: 'dialog' },
+            h('h2', {}, `Раунд ${round}`),
+            h('p', {}, 'Выберите режим. Перед игрой — реклама.'),
+            picker.el,
+            h('button', { class: 'btn', onclick: () => play(round, picker.rules().mode) }, icon('play'), 'Играть'),
+            h('button', { class: 'btn btn-light', onclick: () => dialog.remove() }, 'Отмена'),
+          ),
+        );
+        showLayer(dialog);
+      };
+
+      setScreen(screen);
     };
 
     render();
   });
 }
 
-function nextCard(next: number | null, playedAny: boolean, play: (round: number) => void, skipLesson: () => void) {
+function nextCard(next: number | null, playedAny: boolean, play: (round: number, mode?: Mode) => void, skipLesson: () => void) {
   if (next === 0) {
     return h(
       'section',
       { class: 'next-card lesson' },
       h('div', { class: 'next-kicker' }, 'Начните с обучения'),
       h('h2', {}, 'Раунд 0'),
-      h('p', {}, 'Пять слов без спешки: правила, рисование и все способы ходить по ячейкам.'),
+      h('p', {}, 'Пять слов без спешки: два режима игры, рисование и все способы ходить по ячейкам.'),
       h('button', { class: 'btn btn-yellow btn-lg', onclick: () => play(0) }, icon('play'), 'Играть'),
       h('button', { class: 'next-skip', onclick: skipLesson }, 'Я уже умею играть'),
     );
@@ -85,28 +99,49 @@ function nextCard(next: number | null, playedAny: boolean, play: (round: number)
       'section',
       { class: 'next-card' },
       h('h2', {}, 'Все раунды пройдены!'),
-      h('p', {}, 'Новые раунды скоро появятся. А пока можно переиграть любой из пройденных.'),
+      h('p', {}, 'Новые раунды скоро появятся. А пока можно переиграть любой из сыгранных.'),
     );
   }
   const info = ROUNDS[next - 1];
-  return h(
-    'section',
-    { class: `next-card ${delayClass(info.delay)}` },
-    h('div', { class: 'next-kicker' }, playedAny ? 'Следующий раунд' : 'Первый раунд'),
+  // Раунд уже играли, но не прошли: повторить его можно после рекламы.
+  const record = progress.record(next);
+  const card = h('section', { class: 'next-card' });
+  // Карточка окрашивается под выбранный режим, как и сам раунд.
+  const paint = (rules: Rules) => (card.className = `next-card ${themeClass(themeOf(rules))}`);
+  const picker = modePicker(next, paint);
+  paint(picker.rules());
+  card.append(
+    h('div', { class: 'next-kicker' }, record ? 'Повторите раунд' : playedAny ? 'Следующий раунд' : 'Первый раунд'),
     h('h2', {}, `Раунд ${next}`),
-    h('div', { class: 'delay-chip' }, icon('clock'), `Задержка ${seconds(info.delay)}`),
     h('p', {}, `Диктует ${info.narrator}`),
-    h('button', { class: 'btn btn-yellow btn-lg', onclick: () => play(next) }, icon('play'), 'Играть'),
+    picker.el,
+    h(
+      'p',
+      { class: 'next-goal' },
+      record ? `${goalText(next)} — в прошлый раз было ${record.bestCorrect}.` : `${goalText(next)}.`,
+    ),
+    h(
+      'button',
+      { class: 'btn btn-yellow btn-lg', onclick: () => play(next, picker.rules().mode) },
+      ...(record ? [icon('replay'), 'Повторить', h('small', { class: 'ad-tag' }, 'реклама')] : [icon('play'), 'Играть']),
+    ),
   );
+  return card;
 }
 
 function roundItem(r: RoundInfo, onReplay: () => void) {
   const record = progress.record(r.round)!;
+  const rules = rulesFor(r.round, record.bestMode);
   return h(
     'li',
-    { class: `round-item ${delayClass(r.delay)}` },
-    h('div', { class: 'round-num' }, String(r.round)),
-    h('div', { class: 'round-meta' }, h('b', {}, `Раунд ${r.round}`), h('small', {}, `Задержка ${r.delay} с · ${capitalize(r.narrator)}`)),
+    { class: `round-item ${themeClass(themeOf(rules))} ${record.passed ? 'passed' : 'failed'}` },
+    h(
+      'div',
+      { class: 'round-num' },
+      String(r.round),
+      h('span', { class: 'round-mark', 'aria-label': record.passed ? 'пройден' : 'не пройден' }, icon(record.passed ? 'check' : 'close')),
+    ),
+    h('div', { class: 'round-meta' }, h('b', {}, `Раунд ${r.round}`), h('small', {}, `${MODE_NAMES[record.bestMode]} · ${capitalize(r.narrator)}`)),
     h(
       'div',
       { class: `round-result ${record.best < 0 ? 'neg' : 'pos'}` },

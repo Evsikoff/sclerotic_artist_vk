@@ -1,4 +1,5 @@
-import { h, icon } from './ui';
+import type { Mode } from './content';
+import { h, icon, signed } from './ui';
 
 /** Панели поверх поля, общие для раунда и обучения: шапка, инструменты, опрос. */
 
@@ -8,11 +9,19 @@ function toolButton(name: Parameters<typeof icon>[0], label: string, onclick: ()
 
 export interface HudActions {
   menu(): void;
+  /** «Готово» в шапке: дорисовать до конца 30 секунд (с таймером). */
   done(): void;
   undo(): void;
   zoomOut(): void;
+  /** Динамик: к ячейке, о которой голос говорил последней (с таймером). */
   spoken(): void;
+  /** Стрелка: к следующей ячейке (с таймером). */
   next(): void;
+  /** «Повторить»: ещё раз номер и слово ячейки (без таймера). */
+  again(): void;
+  /** «Готово» внизу: ячейка нарисована, звучит следующая (без таймера). */
+  cellDone(): void;
+  /** Динамик в опросе: ещё раз номер ячейки. */
   repeat(): void;
 }
 
@@ -34,7 +43,11 @@ export function buildHud(title: string, act: HudActions) {
   const spoken = toolButton('speaker', '', act.spoken);
   spoken.title = 'К ячейке, о которой голос говорил последней';
   const next = toolButton('arrow', '', act.next);
-  const tools = h('footer', { class: 'hud-bottom', hidden: true }, undo, zoom, spoken, next);
+  const again = toolButton('speaker', 'Повторить', act.again);
+  again.title = 'Ещё раз номер и слово';
+  const cellDone = toolButton('check', 'Готово', act.cellDone);
+  cellDone.classList.add('tool-done');
+  const tools = h('footer', { class: 'hud-bottom', hidden: true }, undo, zoom, spoken, next, again, cellDone);
 
   const question = h('div', { class: 'quiz-question' });
   const input = h('input', {
@@ -71,7 +84,23 @@ export function buildHud(title: string, act: HudActions) {
     feedback,
   );
 
-  return { canvas, caption, status, done, bar, progressBar, menu, soundHint, top, undo, zoom, spoken, next, tools, quiz, question, input, form, dunno, feedback };
+  const ui = {
+    canvas, caption, status, done, bar, progressBar, menu, soundHint, top,
+    undo, zoom, spoken, next, again, cellDone, tools,
+    quiz, question, input, form, dunno, feedback,
+  };
+  setToolLayout(ui, 'timed');
+  return ui;
+}
+
+/**
+ * Инструменты под полем. С таймером: «Отменить», «Отдалить», динамик (к ячейке, о которой говорил голос) и стрелка.
+ * Без таймера по ячейкам ведёт голос, поэтому вместо динамика и стрелки — «Повторить» и зелёная «Готово».
+ */
+export function setToolLayout(ui: Pick<Hud, 'spoken' | 'next' | 'again' | 'cellDone'>, mode: Mode) {
+  const calm = mode === 'calm';
+  ui.spoken.hidden = ui.next.hidden = calm;
+  ui.again.hidden = ui.cellDone.hidden = !calm;
 }
 
 /** Показывает вопрос «Что было в ячейке №…?» и ждёт ответа; null — «Не помню». */
@@ -100,12 +129,13 @@ export function askCell(ui: Hud, cell: number): Promise<string | null> {
   });
 }
 
-export function showAnswerFeedback(ui: Hud, ok: boolean, word: string) {
+/** points — сколько баллов принёс ответ: положительное число за верный, отрицательное за неверный. */
+export function showAnswerFeedback(ui: Hud, ok: boolean, word: string, points: number) {
   const { dunno, feedback } = ui;
   dunno.hidden = true;
   feedback.hidden = false;
   feedback.className = `quiz-feedback ${ok ? 'ok' : 'bad'}`;
-  feedback.textContent = ok ? 'Верно! +1' : `Правильный ответ: «${word}». −1`;
+  feedback.textContent = ok ? `Верно! ${signed(points)}` : `Правильный ответ: «${word}». ${signed(points)}`;
 }
 
 /** Ячейка по стрелке: следующая, а с общего вида — та, что сейчас горит. */
@@ -113,9 +143,20 @@ export function nextCellFrom(focused: number | null, lit: number | null, cells: 
   return focused === null ? (lit ?? 0) : (focused + 1) % cells;
 }
 
-/** Обновляет инструменты под поле: что можно отменить, куда ведут динамик и стрелка. */
-export function updateToolButtons(ui: Hud, state: { canUndo: boolean; focused: number | null; spoken: number | null; next: number; rowEnd: boolean }) {
-  const { undo, zoom, spoken, next } = ui;
+export interface ToolState {
+  canUndo: boolean;
+  focused: number | null;
+  /** С таймером: куда ведут динамик и стрелка. */
+  spoken: number | null;
+  next: number;
+  rowEnd: boolean;
+  /** Без таймера: можно ли нажать «Готово» — в ячейке, которую назвал голос, уже есть рисунок. */
+  canFinish: boolean;
+}
+
+/** Обновляет инструменты под поле: что можно отменить, куда ведут динамик и стрелка, готова ли ячейка. */
+export function updateToolButtons(ui: Hud, state: ToolState) {
+  const { undo, zoom, spoken, next, cellDone } = ui;
   undo.disabled = !state.canUndo;
   zoom.disabled = state.focused === null;
   spoken.disabled = state.spoken === null || state.spoken === state.focused;
@@ -123,4 +164,5 @@ export function updateToolButtons(ui: Hud, state: { canUndo: boolean; focused: n
   next.querySelector('span')!.textContent = `№${state.next + 1}`;
   // С правого края следующая ячейка — в начале нового ряда, рядом её не видно: подсказываем кнопку.
   next.classList.toggle('hint', state.rowEnd);
+  cellDone.disabled = !state.canFinish;
 }

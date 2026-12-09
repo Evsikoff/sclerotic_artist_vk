@@ -103,12 +103,13 @@ class GameAudio {
     return buffer;
   }
 
-  play(buffer: AudioBuffer, offset = 0, duration?: number): Voice {
+  /** when — время аудиоконтекста, когда начать; 0 — сразу. */
+  play(buffer: AudioBuffer, offset = 0, duration?: number, when = 0): Voice {
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(this.ctx.destination);
     const ended = new Promise<void>((resolve) => (source.onended = () => resolve()));
-    source.start(0, offset, duration);
+    source.start(when, offset, duration);
     return {
       ended,
       stop: () => {

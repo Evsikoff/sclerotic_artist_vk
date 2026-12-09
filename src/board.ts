@@ -1,3 +1,5 @@
+import type { Theme } from './content';
+
 /** Линия маркера; точки в координатах ячейки (0…CELL), парами x, y. */
 export interface Stroke {
   width: number;
@@ -36,10 +38,10 @@ export interface Palette {
   highlight: string;
 }
 
-/** Гамма поля по задержке раунда, как .delay-3 / .delay-2 / .delay-1 в styles.css. */
+/** Гамма поля по темпу раунда, как .theme-calm / .theme-day / .theme-night в styles.css. */
 export const PALETTES = {
-  /** Задержка 3 секунды: свежая «утренняя» мятная гамма. */
-  3: {
+  /** Без таймера: свежая «утренняя» мятная гамма. */
+  calm: {
     desk: '#e1ece0',
     board: '#c4dac6',
     paper: '#fcfffb',
@@ -49,8 +51,8 @@ export const PALETTES = {
     ink: 'rgba(22, 20, 28, 0.93)',
     highlight: '246, 172, 30',
   },
-  /** Задержка 2 секунды: основная тёплая «дневная» гамма игры. */
-  2: {
+  /** Задержка 4 секунды: основная тёплая «дневная» гамма игры. */
+  day: {
     desk: '#efe4cf',
     board: '#e2d0ae',
     paper: '#fffdf8',
@@ -60,8 +62,8 @@ export const PALETTES = {
     ink: 'rgba(22, 20, 28, 0.93)',
     highlight: '246, 172, 30',
   },
-  /** Задержка 1 секунда, сложные раунды: прохладная «ночная» гамма. */
-  1: {
+  /** Задержка 3 секунды, сложные раунды: прохладная «ночная» гамма. */
+  night: {
     desk: '#dde3ec',
     board: '#bfcbdb',
     paper: '#fcfdff',
@@ -71,7 +73,7 @@ export const PALETTES = {
     ink: 'rgba(22, 20, 28, 0.93)',
     highlight: '246, 172, 30',
   },
-} satisfies Record<1 | 2 | 3, Palette>;
+} satisfies Record<Theme, Palette>;
 
 /** Камера: какая точка мира (x, y) стоит в точке экрана (sx, sy) и с каким увеличением z. */
 interface Camera {
@@ -152,7 +154,7 @@ function drawCell(c: CanvasRenderingContext2D, colors: Palette, number: number, 
 }
 
 /** Отдельная картинка ячейки — для итогов раунда. */
-export function renderThumb(strokes: Stroke[], number: number, colors: Palette = PALETTES[2], size = 200): HTMLCanvasElement {
+export function renderThumb(strokes: Stroke[], number: number, colors: Palette = PALETTES.day, size = 200): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const c = canvas.getContext('2d')!;
@@ -198,7 +200,7 @@ export class Board {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    readonly colors: Palette = PALETTES[2],
+    private palette: Palette = PALETTES.day,
   ) {
     this.ctx = canvas.getContext('2d')!;
     this.layerCtx = this.layer.getContext('2d')!;
@@ -213,6 +215,15 @@ export class Board {
 
   get focused() {
     return this.focusedCell;
+  }
+
+  get colors(): Palette {
+    return this.palette;
+  }
+
+  set colors(palette: Palette) {
+    this.palette = palette;
+    this.dirty = true;
   }
 
   /** Можно ли рисовать и переходить между ячейками. */

@@ -14,7 +14,8 @@ import { audio } from './audio';
 import { ROUNDS } from './content';
 import { playLesson } from './lesson';
 import { showMenu } from './menu';
-import { playRound, type RoundExit } from './round';
+import { progress } from './progress';
+import { playRound, type RoundExit, type RoundStart } from './round';
 import { h, icon, setScreen } from './ui';
 import { initVK } from './vk';
 
@@ -113,15 +114,14 @@ function soundWarning(): Promise<void> {
 async function menuLoop() {
   audio.playMusic();
   for (;;) {
-    // Обучающий ролик сам больше не включается: его открывают кнопкой в меню, а учит нулевой раунд.
-    const { round, replay } = await showMenu();
-    audio.stopMusic();
-    if (replay) await showFullscreenAd();
-    let next: number | null = round;
-    while (next !== null) {
+    let next: RoundStart | null = await showMenu();
+    while (next) {
+      audio.stopMusic();
+      // Раунд, который уже играли, — и из меню, и с экрана итогов — начинается после рекламы.
+      if (progress.isReplay(next.round)) await showFullscreenAd();
       // Обучение ничего не отсчитывает и может спокойно продолжиться после сворачивания, как меню.
-      inRound = next > 0;
-      const exit: RoundExit = next === 0 ? await playLesson() : await playRound(ROUNDS[next - 1]);
+      inRound = next.round > 0;
+      const exit: RoundExit = next.round === 0 ? await playLesson() : await playRound(ROUNDS[next.round - 1], next.mode);
       next = exit === 'menu' ? null : exit;
     }
     inRound = false;
