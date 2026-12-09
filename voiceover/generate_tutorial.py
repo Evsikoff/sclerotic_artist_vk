@@ -11,10 +11,15 @@ tutorial/numbers/NN.mp3 и tutorial/words/NN.mp3, длины и голоса —
 
 Ответы API кэшируются в .state/raw (файлы round_00_*): повторный запуск не тратит вызовы.
 Переозвучить одну подсказку: generate --retake welcome,final.
+
+После правки текстов в script.json хватит команды lines: она озвучивает только новые и изменённые подсказки,
+подгоняет их громкость под готовые и убирает клипы подсказок, которых больше нет. Диктовку и остальные клипы
+она не трогает и кэш прежних ответов API ей не нужен. Проверить только их: verify --only welcome,final.
 """
 import argparse
 import base64
 import json
+import subprocess
 import time
 
 import numpy as np
@@ -70,10 +75,7 @@ def write_clip(rel, clip, rate):
 
 
 def generate(retake):
-    for name in retake:
-        # Восемь знаков — хэш промпта; так «draw» не задевает «draw_more».
-        for old in gv.RAW_DIR.glob(f"round_00_line_{name}_{'?' * 8}.wav"):
-            old.rename(old.with_suffix(f".rejected{int(time.time())}.wav"))
+    retake_raw(retake)
 
     numbers = gv.NUMBERS[: len(WORDS)]
     lines = [t for n, w in zip(numbers, WORDS) for t in (f"{n}.", f"{SPEECH.get(w, w)}.")]
@@ -114,15 +116,64 @@ def generate(retake):
     print(f"Готово: {len(cells)} слов, {len(service)} подсказок -> {MANIFEST.relative_to(gv.BASE.parent)}", flush=True)
 
 
-def verify():
+def read_mp3(path, rate):
+    pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-f", "s16le", "-ac", "1", "-ar", str(rate), "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(pcm, dtype=np.int16).astype(np.float64) / 32768
+
+
+def retake_raw(names):
+    for name in names:
+        # Восемь знаков — хэш промпта; так «draw» не задевает «draw_more».
+        for old in gv.RAW_DIR.glob(f"round_00_line_{name}_{'?' * 8}.wav"):
+            old.rename(old.with_suffix(f".rejected{int(time.time())}.wav"))
+
+
+def lines(retake):
+    """Озвучивает новые и изменённые подсказки ведущего; громкость — как у подсказок, которые остаются."""
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    rate = manifest["sample_rate"]
+    old = manifest["lines"]
+    todo = [k for k, text in LINES.items() if k in retake or old.get(k, {}).get("text") != text]
+    keep = [k for k in LINES if k not in todo]
+    if not todo:
+        print("Все подсказки уже озвучены", flush=True)
+        return
+    retake_raw(retake)
+    kept = [read_mp3(gv.BASE / old[k]["clip"], rate) for k in keep]
+    target = gv.rms(np.concatenate([gv.voiced(c, rate) for c in kept]))
+
+    print(f"Подсказки ({', '.join(todo)}): {MODEL} / {NARRATOR_VOICE}", flush=True)
+    service = {k: old[k] for k in keep}
+    for key in todo:
+        text = LINES[key]
+        clip, line_rate = gv.obtain(0, f"line_{key}", MODEL, NARRATOR_VOICE, NARRATOR_DIRECTION + text, checked_trim(text))
+        if line_rate != rate:
+            raise gv.QCError("у новой подсказки другая частота дискретизации")
+        clip = clip * min(target / gv.rms(gv.voiced(clip, rate)), gv.PEAK_LIMIT / np.abs(clip).max())
+        service[key] = {"text": text, "clip": write_clip(f"lines/{key}.mp3", clip, rate), "ms": gv.ms(len(clip), rate)}
+
+    for key in old.keys() - LINES.keys():
+        (OUT / "lines" / f"{key}.mp3").unlink(missing_ok=True)
+        print(f"  {key}: подсказки больше нет, клип удалён", flush=True)
+    manifest["lines"] = {k: service[k] for k in LINES}
+    gv.save_json(MANIFEST, manifest)
+    print(f"Готово: озвучено {len(todo)}, без изменений {len(keep)} -> {MANIFEST.relative_to(gv.BASE.parent)}", flush=True)
+
+
+def verify(only):
     """Распознаёт каждый клип и сравнивает с текстом: не пропущено ли что-то, не прочитано ли иначе."""
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     clips = {f"number {c['cell']}": (c["number_clip"], gv.NUMBERS[c["cell"] - 1]) for c in manifest["cells"]}
     clips |= {f"word {c['cell']}": (c["word_clip"], c["word"]) for c in manifest["cells"]}
     clips |= {f"line {k}": (v["clip"], v["text"]) for k, v in manifest["lines"].items()}
+    if only:
+        clips = {name: v for name, v in clips.items() if name.split(" ", 1)[1] in only}
+    results = json.loads(VERIFICATION.read_text(encoding="utf-8")) if only and VERIFICATION.exists() else {}
+    # Проверки подсказок, которых больше нет, не нужны.
+    results = {k: v for k, v in results.items() if not k.startswith("line ") or k[5:] in manifest["lines"]}
     prompt = ('Transcribe this Russian audio exactly, word for word. Return JSON: {"text": "the transcript", '
               '"delivery": "under 10 English words on the speaker\'s manner"}.')
-    results = {}
     for name, (clip, expected) in clips.items():
         data = (gv.BASE / clip).read_bytes()
         body = {"contents": [{"role": "user", "parts": [
@@ -139,13 +190,17 @@ def verify():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["generate", "verify"])
+    parser.add_argument("command", choices=["generate", "lines", "verify"])
     parser.add_argument("--retake", default="", help="переозвучить подсказки, через запятую")
+    parser.add_argument("--only", default="", help="verify: проверить только эти клипы, через запятую (welcome, 3 — номер и слово)")
     args = parser.parse_args()
+    retake = [k for k in args.retake.split(",") if k]
     if args.command == "generate":
-        generate([k for k in args.retake.split(",") if k])
+        generate(retake)
+    elif args.command == "lines":
+        lines(retake)
     else:
-        verify()
+        verify({k for k in args.only.split(",") if k})
 
 
 if __name__ == "__main__":

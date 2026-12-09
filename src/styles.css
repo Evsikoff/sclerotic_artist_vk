@@ -1,4 +1,5 @@
-:root {
+:root,
+.theme-day {
   --bg: #f4ecdc;
   --paper: #fffdf7;
   --line: #e2d4b9;
@@ -33,13 +34,17 @@
 }
 
 /*
- * У раундов с разной задержкой (тишина после слова) — своя гамма: сам раунд, его итоги и его плашки в меню.
- * Задержка 2 секунды (раунды 7–10) — основная тёплая «дневная» гамма из :root.
+ * У раундов с разным темпом — своя гамма: сам раунд, его итоги и его плашки в меню (themeOf в content.ts).
+ * С таймером и задержкой 4 секунды — основная тёплая «дневная» гамма (:root, .theme-day).
  * Цвета холста — в PALETTES в board.ts.
  */
 
-/* Задержка 3 секунды, раунды 1–6: свежая «утренняя» мятная гамма. */
-.delay-3 {
+.theme-day {
+  color: var(--ink);
+}
+
+/* Без таймера: свежая «утренняя» мятная гамма. */
+.theme-calm {
   --bg: #e8f2e8;
   --paper: #fbfffb;
   --line: #c9dfcd;
@@ -63,8 +68,8 @@
   color: var(--ink);
 }
 
-/* Задержка 1 секунда, раунды 11–16, сложные: прохладная «ночная» гамма. */
-.delay-1 {
+/* С таймером и задержкой 3 секунды, сложные раунды: прохладная «ночная» гамма. */
+.theme-night {
   --bg: #e6eaf1;
   --paper: #fbfcff;
   --line: #cbd4e3;
@@ -192,6 +197,7 @@ button:disabled {
 /* ——— Кнопки ——— */
 
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -538,8 +544,15 @@ button:disabled {
   text-underline-offset: 3px;
 }
 
-/* Задержка раунда: в карточке меню и на экране «Раунд N». */
-.delay-chip {
+/* Режим и задержка раунда на экране «Раунд N». */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chip {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -549,6 +562,278 @@ button:disabled {
   color: #fff;
   font-weight: 700;
   font-size: 1rem;
+}
+
+.next-goal {
+  font-size: 0.95rem !important;
+  font-weight: 700;
+}
+
+/* «Реклама» — значок в углу кнопки переигровки. */
+.ad-tag {
+  position: absolute;
+  top: -9px;
+  right: 12px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* ——— Режимы: выбор, плашки, таблица ступеней ——— */
+
+.mode-picker {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.mode-option {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 1px;
+  padding: 8px 6px 7px;
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  transition:
+    transform 0.08s,
+    opacity 0.2s;
+}
+
+.mode-option .icon {
+  font-size: 24px;
+  color: var(--accent);
+}
+
+.mode-option b {
+  font-size: 0.95rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.mode-reward {
+  display: grid;
+  justify-items: center;
+}
+
+.mode-reward strong {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.mode-reward small {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* Режим без выбора — одной строкой: значок, название, баллы. */
+.mode-picker.single .mode-option {
+  grid-template-columns: auto auto;
+  justify-content: start;
+  justify-items: start;
+  align-items: center;
+  column-gap: 10px;
+  padding: 7px 14px 7px 10px;
+  text-align: left;
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.mode-picker.single .mode-option .icon {
+  grid-row: span 2;
+  font-size: 28px;
+}
+
+.mode-picker.single .mode-reward {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+button.mode-option:active {
+  transform: translateY(2px);
+}
+
+.mode-option[aria-checked='false'] {
+  opacity: 0.6;
+}
+
+.mode-option[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+/* На цветной карточке меню выбранный режим — белый лист с жёлтой рамкой, остальной — полупрозрачный. */
+.next-card .mode-picker {
+  position: relative;
+  z-index: 1;
+  margin: 2px 0 4px;
+}
+
+.next-card .mode-option {
+  border-color: transparent;
+  background: var(--paper);
+}
+
+.next-card .mode-option[aria-checked='true'] {
+  border-color: var(--yellow);
+  background: var(--paper);
+}
+
+.next-card .mode-option[aria-checked='false'] {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.next-card .mode-option[aria-checked='false'] .icon,
+.next-card .mode-option[aria-checked='false'] strong,
+.next-card .mode-option[aria-checked='false'] small {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.next-card .mode-picker.single .mode-option {
+  border-color: transparent;
+  background: var(--paper);
+}
+
+.mode-picker.single {
+  grid-auto-columns: minmax(0, 340px);
+  justify-content: center;
+}
+
+.next-card .mode-picker.single {
+  justify-content: start;
+}
+
+.mode-tag {
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 5px;
+  padding: 4px 9px 4px 6px;
+  border-radius: 12px;
+  background: var(--accent-tint);
+  color: var(--ink);
+  text-align: left;
+  line-height: 1.15;
+}
+
+.mode-tag .icon {
+  grid-row: span 2;
+  font-size: 18px;
+  color: var(--accent);
+}
+
+.mode-tag b {
+  font-size: 0.8rem;
+}
+
+.mode-tag small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.mode-tag.calm {
+  background: #dcf1ec;
+}
+
+.mode-tag.calm .icon {
+  color: #127a6c;
+}
+
+.mode-tag.timed {
+  background: #f8ecd6;
+}
+
+.mode-tag.timed .icon {
+  color: #b5651d;
+}
+
+.tiers {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 440px);
+}
+
+.tier {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 1fr) 3em;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--accent-dark);
+  text-align: left;
+}
+
+.tier.tier-head {
+  padding: 0 10px;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+.tier-head small {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.tier-head small:last-child {
+  text-align: center;
+}
+
+.tier-rounds {
+  font-family: var(--font-hand);
+  font-size: 1.6rem;
+  line-height: 1;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.tier-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tier-goal {
+  display: grid;
+  justify-items: center;
+  line-height: 1;
+}
+
+.tier-goal b {
+  font-family: var(--font-hand);
+  font-size: 1.7rem;
+  color: var(--accent);
+}
+
+.tier-goal small {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-soft);
 }
 
 .section-title {
@@ -577,6 +862,7 @@ button:disabled {
 }
 
 .round-num {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
@@ -586,6 +872,29 @@ button:disabled {
   color: var(--badge-ink);
   font-size: 1.25rem;
   font-weight: 800;
+}
+
+.round-mark {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  font-size: 11px;
+}
+
+.round-mark .icon {
+  stroke-width: 4;
+}
+
+.round-item.failed .round-mark {
+  background: var(--red);
 }
 
 .round-meta {
@@ -802,6 +1111,16 @@ button:disabled {
   opacity: 0.4;
 }
 
+.tool.tool-done {
+  background: var(--green);
+  color: #fff;
+  box-shadow: 0 3px 0 var(--green-dark);
+}
+
+.tool.tool-done:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--green-dark);
+}
+
 .tool.hint {
   background: var(--accent);
   color: #fff;
@@ -873,6 +1192,15 @@ button:disabled {
   font-size: 1.15rem;
   line-height: 1.45;
   opacity: 0.92;
+}
+
+.ready p.ready-goal {
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 1rem;
+  font-weight: 700;
+  opacity: 1;
 }
 
 /* ——— Обучение (раунд 0) ——— */
@@ -947,42 +1275,6 @@ button:disabled {
 
 .lesson-card .btn {
   margin-top: 6px;
-}
-
-.delay-tiers {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  width: min(100%, 420px);
-}
-
-.delay-tier {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  padding: 10px 6px 10px;
-  border-top: 6px solid var(--accent);
-  border-radius: 16px;
-  background: var(--paper);
-  color: var(--ink-soft);
-  box-shadow: 0 4px 0 var(--accent-dark);
-}
-
-.delay-tier .icon {
-  font-size: 22px;
-  color: var(--accent);
-}
-
-.delay-tier b {
-  font-family: var(--font-hand);
-  font-size: 2.3rem;
-  line-height: 1;
-  color: var(--accent);
-}
-
-.delay-tier small {
-  font-size: 0.8rem;
-  font-weight: 700;
 }
 
 .results-grid.lesson-grid {
@@ -1208,6 +1500,60 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
+/* Пройден ли раунд и что дальше. */
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 440px);
+  padding: 8px 14px 8px 10px;
+  border-radius: 16px;
+  text-align: left;
+  animation: pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) 0.3s both;
+}
+
+.verdict > .icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.verdict b {
+  display: block;
+  font-size: 1.05rem;
+}
+
+.verdict small {
+  display: block;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.verdict.ok {
+  background: #dcf2e3;
+  color: var(--green-dark);
+}
+
+.verdict.ok > .icon {
+  background: var(--green);
+}
+
+.verdict.bad {
+  background: #fbe0dc;
+  color: var(--red-dark);
+}
+
+.verdict.bad > .icon {
+  background: var(--red);
+}
+
+.results-mode {
+  width: min(100%, 440px);
+}
+
 .results-actions {
   display: flex;
   justify-content: center;
@@ -1221,6 +1567,25 @@ button:disabled {
   max-width: 320px;
   padding-inline: 0.6em;
   font-size: 1.15rem;
+}
+
+/* На экране итогов выбор режима — компактный: значок, название и баллы. */
+.results-mode .mode-option {
+  grid-template-columns: auto auto;
+  justify-content: center;
+  justify-items: start;
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.results-mode .mode-option .icon {
+  grid-row: span 2;
+}
+
+.results-mode .mode-reward small {
+  display: none;
 }
 
 /* ——— Диалоги и реклама ——— */
@@ -1258,45 +1623,4 @@ button:disabled {
   color: var(--ink-soft);
   line-height: 1.45;
   margin-bottom: 4px;
-}
-
-/* ——— Обучающий ролик ——— */
-
-.tutorial {
-  position: absolute;
-  inset: 0;
-  z-index: 60;
-  background: #000;
-  color: #fff;
-  animation: fade-in 0.2s ease both;
-}
-
-.tutorial-video {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.tutorial-skip {
-  position: absolute;
-  top: calc(var(--safe-top) + 14px);
-  right: 14px;
-  padding: 9px 16px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.5);
-  font-weight: 700;
-}
-
-.tutorial-play {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  display: grid;
-  place-items: center;
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  font-size: 40px;
-  transform: translate(-50%, -50%);
 }

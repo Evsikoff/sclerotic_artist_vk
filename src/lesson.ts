@@ -2,16 +2,18 @@ import script from '../voiceover/tutorial/script.json';
 import { isCorrect } from './answer';
 import { audio, type Voice } from './audio';
 import { Board, CELLS, PALETTES, renderThumb } from './board';
-import { delayClass, type Delay } from './content';
-import { askCell, buildHud, nextCellFrom, showAnswerFeedback, updateToolButtons, type Hud } from './hud';
+import { rulesFor, themeClass, type Mode, type Theme } from './content';
+import { askCell, buildHud, nextCellFrom, setToolLayout, showAnswerFeedback, updateToolButtons, type Hud } from './hud';
+import { tierTable } from './modes';
 import { progress } from './progress';
 import type { RoundExit } from './round';
-import { h, icon, points, seconds, setScreen, signed } from './ui';
+import { h, icon, points, setScreen, signed } from './ui';
 
 /**
  * Нулевой раунд — интерактивное обучение. Пять слов, и никто не торопит: каждый шаг ждёт игрока.
- * Ведущий (голос из обучающего ролика) объясняет правила и все способы ходить по ячейкам,
- * голос раунда диктует слова так же, как в настоящей игре: номер, секунда тишины, слово.
+ * Ведущий объясняет, что режимов два, и показывает оба: сначала без таймера (ячейку приближает поле,
+ * следующая — по «Готово», «Повторить» называет её ещё раз), потом с таймером (голос не ждёт,
+ * по ячейкам игрок ходит сам). Голос раунда диктует слова так же, как в игре: номер, секунда тишины, слово.
  * Тексты подсказок — в voiceover/tutorial/script.json, озвучка — рядом в MP3 (generate_tutorial.py).
  * Если озвучки нет или она не загрузилась, обучение идёт по тексту.
  */
@@ -23,12 +25,8 @@ const LINES: Record<LineId, string> = script.lines;
 const QUIZ_CELLS = 3;
 const NUMBER_PAUSE_MS = 1000;
 const QUIZ_FEEDBACK_MS = { ok: 1300, bad: 2600 };
-/** Раунды по задержке — для рассказа о ней в конце обучения. */
-const DELAY_TIERS: { delay: Delay; rounds: string }[] = [
-  { delay: 3, rounds: 'раунды 1–6' },
-  { delay: 2, rounds: 'раунды 7–10' },
-  { delay: 1, rounds: 'раунды 11–16' },
-];
+/** Оформление частей обучения — как у раундов в этом режиме. */
+const THEMES: Record<Mode, Theme> = { calm: 'calm', timed: 'day' };
 
 const clip = (path: string) => `${import.meta.env.BASE_URL}voiceover/tutorial/${path}`;
 const nn = (cell: number) => String(cell + 1).padStart(2, '0');
@@ -51,7 +49,7 @@ class LessonSession {
   private readonly coachButton: HTMLButtonElement;
   private readonly voices = new Set<Voice>();
   private readonly buffers = new Map<string, AudioBuffer | null>();
-  /** Условия, которых ждут шаги: проверяются при каждом изменении поля. */
+  /** Условия, которых ждут шаги: проверяются при каждом изменении поля и нажатии кнопок. */
   private readonly watchers = new Set<() => void>();
   private readonly resizeObserver: ResizeObserver;
   private readonly cancelled: Promise<never>;
@@ -64,6 +62,14 @@ class LessonSession {
   /** Ячейка, которую диктуют (горит), и ячейка, о которой голос договорил последней. */
   private lit: number | null = null;
   private spoken: number | null = null;
+  /** Без таймера: ячейка, которую сейчас рисуют; «Готово» ведёт дальше, когда в ней есть рисунок. */
+  private calmCell: number | null = null;
+  private cellFinished = false;
+  /** «Готово» оживает только на шаге, который её ждёт, — так шаги не проскакивают. */
+  private finishAllowed = false;
+  private repeated = false;
+  /** Голос раунда называет ячейку: «Повторить» в это время не нужна. */
+  private speaking = false;
   private quizCell = 0;
   private numberVoice: Voice | null = null;
   private finished = false;
@@ -81,6 +87,12 @@ class LessonSession {
       zoomOut: () => this.board.focus(null),
       spoken: () => this.spoken !== null && this.board.focus(this.spoken),
       next: () => this.board.focus(nextCellFrom(this.board.focused, this.lit, CELLS)),
+      again: () => this.again(),
+      cellDone: () => {
+        if (!this.canFinishCell()) return;
+        this.cellFinished = true;
+        this.poke();
+      },
       repeat: () => this.sayNumber(this.quizCell),
     });
     this.ui.menu.replaceChildren(icon('close'));
@@ -97,13 +109,14 @@ class LessonSession {
     this.coach = h('div', { class: 'coach', hidden: true }, replay, this.coachText, this.coachButton);
     this.ui.top.append(this.coach);
 
-    this.board = new Board(this.ui.canvas, PALETTES[2]);
+    this.board = new Board(this.ui.canvas, PALETTES.calm);
     this.board.onChange = () => {
       this.updateTools();
       this.poke();
     };
     const { canvas, top, tools, quiz } = this.ui;
     this.root = h('div', { class: 'screen round lesson' }, canvas, top, tools, quiz);
+    this.setMode('calm');
     this.resizeObserver = new ResizeObserver(() => this.syncInsets());
     for (const el of [top, tools, quiz]) this.resizeObserver.observe(el);
   }
@@ -116,9 +129,10 @@ class LessonSession {
     if (import.meta.env.DEV) Object.assign(window, { __lesson: this });
     try {
       await this.intro();
-      await this.drawing();
+      await this.calmPart();
+      await this.timedPart();
       const correct = await this.quiz();
-      await this.aboutDelay();
+      await this.aboutModes();
       return await this.finish(correct);
     } catch (e) {
       if (e instanceof Aborted) return 'menu';
@@ -153,37 +167,47 @@ class LessonSession {
     this.updateTools();
   }
 
-  private async drawing() {
-    // 1. Коснуться ячейки на общем виде — она приблизится. Нарисовать.
-    await this.dictate(0, 'listen');
-    await this.moveTo(0, 'tap_cell');
-    await this.drawIn(0, 'draw');
+  /** Без таймера: поле само приближает названную ячейку, игрок рисует и жмёт «Готово». */
+  private async calmPart() {
+    // 1. Ячейка приближается сама. Рисуем — и зелёная «Готово».
+    await this.calmDictate(0, 'listen');
+    this.hint('calm_draw', [this.ui.cellDone]);
+    await this.calmFinish();
 
-    // 2. Стрелка ведёт к следующей ячейке. «Отменить» убирает последнюю линию.
-    await this.dictate(1);
-    await this.moveTo(1, 'next', [this.ui.next]);
-    await this.drawIn(1, 'undo', [this.ui.undo]);
+    // 2. «Повторить» называет ячейку ещё раз, «Отменить» убирает последнюю линию.
+    await this.calmDictate(1);
+    this.hint('calm_repeat', [this.ui.again]);
+    await this.until(() => this.repeated && !this.speaking);
+    this.hint('calm_undo', [this.ui.undo, this.ui.cellDone]);
+    await this.calmFinish();
+    this.calmCell = null;
+  }
 
-    // 3. Соседние ячейки видны по краям: касание переносит в них.
+  /** С таймером: голос не ждёт, по ячейкам игрок ходит сам. */
+  private async timedPart() {
+    this.setMode('timed');
+    this.hint('timed');
+    await this.button('Понятно');
+
+    // 3. Стрелка ведёт к следующей ячейке.
     await this.dictate(2);
-    await this.moveTo(2, 'neighbor');
+    await this.moveTo(2, 'next', [this.ui.next]);
     await this.drawIn(2, 'draw_more');
 
-    // 4. «Отдалить» показывает всё поле, оттуда — касанием в нужную ячейку.
+    // 4. «Отдалить» показывает всё поле, оттуда — касанием в ячейку, которая горит.
     if (this.board.focused !== null) {
       this.hint('zoom_out', [this.ui.zoom]);
       await this.until(() => this.board.focused === null);
     }
     await this.dictate(3);
-    await this.moveTo(3, 'tap_lit');
+    await this.moveTo(3, 'tap_cell');
     await this.drawIn(3, 'draw_more');
     if (matchMedia('(pointer: fine)').matches) {
       this.hint('keys');
       await this.button('Понятно');
     }
 
-    // 5. Голос не ждёт: кнопка с динамиком возвращает к ячейке, о которой он договорил.
-    await this.guard(Promise.all([this.hint('no_wait'), this.wait(1500)]));
+    // 5. Голос уже называет следующую ячейку, а игрок ещё в прежней: динамик возвращает к той, о которой он договорил.
     await this.dictate(4);
     await this.moveTo(4, 'speaker', [this.ui.spoken]);
     await this.drawIn(4, 'draw_more');
@@ -239,7 +263,7 @@ class LessonSession {
       score += ok ? 1 : -1;
       correct += ok ? 1 : 0;
       audio.sfx(ok ? 'correct' : 'wrong');
-      showAnswerFeedback(this.ui, ok, WORDS[cell]);
+      showAnswerFeedback(this.ui, ok, WORDS[cell], ok ? 1 : -1);
       this.ui.status.textContent = `Счёт: ${signed(score)}`;
       // Первый верный и первый неверный ответ ведущий поясняет: так становится понятен счёт.
       const kind = ok ? 'right' : 'wrong';
@@ -255,30 +279,19 @@ class LessonSession {
     return correct;
   }
 
-  private async aboutDelay() {
+  /** Какие раунды в каком режиме, сколько баллов дают и сколько слов нужно отгадать. */
+  private async aboutModes() {
     const next = h('button', { class: 'btn btn-yellow btn-lg' }, 'Дальше');
     const card = h(
       'div',
       { class: 'ready lesson-card' },
-      h('div', { class: 'ready-title' }, 'Задержка'),
-      h('p', {}, LINES.delay),
-      h(
-        'div',
-        { class: 'delay-tiers' },
-        ...DELAY_TIERS.map((t) =>
-          h(
-            'div',
-            { class: `delay-tier ${delayClass(t.delay)}`, 'aria-label': `Задержка ${seconds(t.delay)}, ${t.rounds}` },
-            icon('clock'),
-            h('b', {}, `${t.delay} с`),
-            h('small', {}, t.rounds),
-          ),
-        ),
-      ),
+      h('div', { class: 'ready-title' }, 'Режимы'),
+      h('p', {}, LINES.modes),
+      tierTable(),
       next,
     );
     this.root.append(card);
-    void this.say('delay');
+    void this.say('modes');
     await this.guard(new Promise<void>((resolve) => (next.onclick = () => resolve())));
     this.stopNarrator();
     card.remove();
@@ -305,14 +318,20 @@ class LessonSession {
             'div',
             { class: 'results lesson-results paper-bg' },
             h('h1', {}, 'Обучение пройдено!'),
-            h('p', { class: 'results-summary' }, `Верно ${correct} из ${QUIZ_CELLS}: в игре это было бы ${signed(score)} ${points(score)}.`),
+            h('p', { class: 'results-summary' }, `Верно ${correct} из ${QUIZ_CELLS}: без таймера это было бы ${signed(score)} ${points(score)}.`),
             h('p', { class: 'results-summary' }, 'Рисуйте понятно — и память не подведёт.'),
             h('div', { class: 'results-grid lesson-grid' }, ...items),
             h(
               'div',
               { class: 'results-actions' },
               h('button', { class: next !== null ? 'btn btn-light' : 'btn btn-lg', onclick: () => resolve('menu') }, 'На главную'),
-              next !== null && h('button', { class: 'btn btn-lg', onclick: () => resolve(next) }, `Раунд ${next}`, icon('play')),
+              next !== null &&
+                h(
+                  'button',
+                  { class: 'btn btn-lg', onclick: () => resolve({ round: next, mode: rulesFor(next, progress.mode).mode }) },
+                  `Раунд ${next}`,
+                  icon('play'),
+                ),
             ),
           ),
         );
@@ -322,7 +341,61 @@ class LessonSession {
 
   // ——— Строительные блоки шагов ———
 
-  /** Голос раунда диктует ячейку: номер, секунда тишины, слово. Ячейка горит, пока не назовут следующую. */
+  /** Режим части обучения: оформление и инструменты под полем — как в раунде с этим режимом. */
+  private setMode(mode: Mode) {
+    const theme = THEMES[mode];
+    this.root.className = `screen round lesson ${themeClass(theme)}`;
+    this.board.colors = PALETTES[theme];
+    setToolLayout(this.ui, mode);
+    this.ui.caption.textContent = mode === 'calm' ? 'Обучение · без таймера' : 'Обучение · с таймером';
+    this.updateTools();
+  }
+
+  /** Без таймера: поле приближает ячейку, и голос раунда называет её. */
+  private async calmDictate(cell: number, before?: LineId) {
+    this.calmCell = cell;
+    this.board.focus(cell);
+    await this.dictate(cell, before);
+  }
+
+  /** Ждёт рисунка в ячейке и нажатия «Готово»: кнопка оживает после первой линии. */
+  private async calmFinish() {
+    this.cellFinished = false;
+    this.finishAllowed = true;
+    this.updateTools();
+    await this.until(() => this.cellFinished);
+    this.finishAllowed = false;
+    this.ui.bar.style.width = `${((this.calmCell! + 1) / WORDS.length) * 100}%`;
+  }
+
+  private canFinishCell() {
+    return this.finishAllowed && this.calmCell !== null && this.board.strokes[this.calmCell].length > 0;
+  }
+
+  /** «Повторить»: вернуться к ячейке и услышать её ещё раз. */
+  private again() {
+    if (this.calmCell === null || this.speaking) return;
+    this.repeated = true;
+    if (this.board.focused !== this.calmCell) this.board.focus(this.calmCell);
+    this.speakCell(this.calmCell).catch(() => {});
+  }
+
+  /** Голос раунда называет ячейку: номер, секунда тишины, слово. */
+  private async speakCell(cell: number) {
+    this.speaking = true;
+    this.updateTools();
+    try {
+      await this.guard(this.voice(numberUrl(cell)));
+      await this.wait(NUMBER_PAUSE_MS);
+      await this.guard(this.voice(wordUrl(cell)));
+    } finally {
+      this.speaking = false;
+      this.updateTools();
+      this.poke();
+    }
+  }
+
+  /** Голос раунда диктует ячейку. Ячейка горит, пока не назовут следующую. */
   private async dictate(cell: number, before?: LineId) {
     if (before) {
       await this.guard(Promise.all([this.hint(before), this.wait(700)]));
@@ -331,9 +404,7 @@ class LessonSession {
       this.showCoach('Слушайте…', true);
     }
     this.setLit(cell);
-    await this.guard(this.voice(numberUrl(cell)));
-    await this.wait(NUMBER_PAUSE_MS);
-    await this.guard(this.voice(wordUrl(cell)));
+    await this.speakCell(cell);
     // В обучении слово остаётся и надписью: его видно, даже если голос не расслышали или он не загрузился.
     this.ui.status.textContent = `№${cell + 1} — «${WORDS[cell]}»`;
     this.spoken = cell;
@@ -450,7 +521,9 @@ class LessonSession {
       spoken: this.spoken,
       next: nextCellFrom(focused, this.lit, CELLS),
       rowEnd: false,
+      canFinish: this.canFinishCell(),
     });
+    this.ui.again.disabled = this.calmCell === null || this.speaking;
   }
 
   private syncInsets() {
