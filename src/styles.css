@@ -425,27 +425,6 @@ button:disabled {
   filter: drop-shadow(0 8px 14px rgba(60, 30, 10, 0.18));
 }
 
-.score-pill {
-  align-self: center;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 20px 7px 8px;
-  border-radius: 999px;
-  background: var(--paper);
-  box-shadow: 0 4px 0 var(--line);
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--ink-soft);
-}
-
-.score-pill b {
-  font-size: 1.6rem;
-  font-weight: 800;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
 .help-btn {
   align-self: center;
   display: flex;
@@ -1223,13 +1202,36 @@ button.mode-option:active {
   opacity: 0.92;
 }
 
-.ready p.ready-goal {
-  padding: 10px 16px;
+.ready .ready-goal {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 26em;
+  padding: 10px 16px 12px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.16);
+}
+
+.ready .ready-goal p {
   font-size: 1rem;
   font-weight: 700;
   opacity: 1;
+}
+
+.ready .ready-goal .star-goals {
+  color: #fff;
+}
+
+.ready .ready-goal p.ready-streak {
+  font-size: 0.9rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.ready-streak .icon {
+  margin-right: 4px;
+  vertical-align: -3px;
+  color: #ffb347;
 }
 
 /* ——— Обучение (раунд 0) ——— */
@@ -1652,4 +1654,497 @@ button.mode-option:active {
   color: var(--ink-soft);
   line-height: 1.45;
   margin-bottom: 4px;
+}
+
+/* ——— Награды: звёзды, звания, серия ——— */
+
+.stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.star {
+  display: grid;
+  color: #d9cfbf;
+}
+
+.star.on {
+  color: var(--yellow);
+}
+
+.star.on .icon {
+  filter: drop-shadow(0 1px 0 var(--yellow-dark));
+}
+
+.stars.tiny .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.stars.only .star:not(.on) {
+  display: none;
+}
+
+.stars.big {
+  gap: 6px;
+}
+
+.stars.big .icon {
+  width: 40px;
+  height: 40px;
+}
+
+/* Средняя звезда больше и выше — как на пьедестале. */
+.stars.big .star:nth-child(2) {
+  transform: translateY(-8px);
+}
+
+.stars.big .star:nth-child(2) .icon {
+  width: 50px;
+  height: 50px;
+}
+
+.stars.big .star.on .icon {
+  filter: drop-shadow(0 3px 0 var(--yellow-dark));
+}
+
+/* Звёзды загораются по одной; задержки — те же, что у звона в round.ts. */
+.stars.animated .star.on {
+  animation: star-in 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.stars.animated .star.on:nth-child(1) {
+  animation-delay: 0.35s;
+}
+
+.stars.animated .star.on:nth-child(2) {
+  animation-delay: 0.73s;
+}
+
+.stars.animated .star.on:nth-child(3) {
+  animation-delay: 1.11s;
+}
+
+@keyframes star-in {
+  0% {
+    color: #d9cfbf;
+    transform: scale(0.4) rotate(-40deg);
+  }
+  60% {
+    transform: scale(1.3) rotate(8deg);
+  }
+}
+
+/* У средней звезды подъём сохраняется и в анимации. */
+.stars.big.animated .star.on:nth-child(2) {
+  animation-name: star-in-mid;
+}
+
+@keyframes star-in-mid {
+  0% {
+    color: #d9cfbf;
+    transform: translateY(-8px) scale(0.4) rotate(-40deg);
+  }
+  60% {
+    transform: translateY(-8px) scale(1.3) rotate(8deg);
+  }
+  100% {
+    transform: translateY(-8px);
+  }
+}
+
+.results-stars {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.results-stars small {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.star-goals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 0.9rem;
+}
+
+.star-goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.star-goal b {
+  font-size: 1.05rem;
+}
+
+.star-goals small {
+  opacity: 0.8;
+}
+
+/* Значок звания: цветной кружок с рисунком. */
+.emblem {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--emblem);
+  color: #fff;
+  box-shadow:
+    inset 0 -3px 0 rgba(0, 0, 0, 0.18),
+    0 0 0 3px color-mix(in srgb, var(--emblem) 22%, transparent);
+}
+
+.emblem .icon {
+  width: 58%;
+  height: 58%;
+}
+
+.emblem.small {
+  width: 34px;
+  height: 34px;
+}
+
+.emblem.tiny {
+  width: 20px;
+  height: 20px;
+  box-shadow: none;
+}
+
+.emblem.large {
+  justify-self: center;
+  width: 96px;
+  height: 96px;
+  box-shadow:
+    inset 0 -5px 0 rgba(0, 0, 0, 0.18),
+    0 0 0 8px color-mix(in srgb, var(--emblem) 20%, transparent);
+  animation: rank-in 0.8s cubic-bezier(0.2, 1.5, 0.4, 1) 0.15s both;
+}
+
+@keyframes rank-in {
+  from {
+    transform: scale(0.2) rotate(-90deg);
+  }
+}
+
+.rank-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
+}
+
+.rank-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.rank-info b {
+  font-size: 1.1rem;
+  line-height: 1.1;
+}
+
+.rank-info small {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+.rank-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent-track);
+  overflow: hidden;
+}
+
+.rank-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--yellow), #ff9f2e);
+  transition: width 0.6s ease;
+}
+
+.results-rank {
+  width: min(100%, 440px);
+  padding: 6px 14px 6px 8px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 3px 0 var(--line);
+  animation: pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) 0.4s both;
+}
+
+.results-rank .emblem {
+  width: 34px;
+  height: 34px;
+}
+
+.results-rank .rank-info {
+  gap: 2px;
+}
+
+.results-rank .rank-info b {
+  font-size: 1rem;
+}
+
+/* Звание, баллы и звёзды на главном экране; по нажатию — лестница званий. */
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px 10px 10px;
+  border-radius: 20px;
+  background: var(--paper);
+  box-shadow: 0 4px 0 var(--line);
+  color: var(--ink);
+  text-align: left;
+}
+
+.profile-card:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--line);
+}
+
+.profile-card .rank-bar {
+  flex: 1;
+}
+
+.profile-stars {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.profile-stars .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.profile-stars b {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rewards-dialog {
+  width: min(100%, 420px);
+  max-height: 100%;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.rewards-dialog h2 {
+  text-align: center;
+}
+
+.rewards-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rewards-head .rank-bar {
+  flex: 1;
+}
+
+.rewards-guide {
+  display: grid;
+  gap: 14px;
+}
+
+.rank-ladder {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rank-ladder li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 14px;
+  line-height: 1.15;
+}
+
+.rank-ladder li.current {
+  background: var(--accent-tint);
+}
+
+.rank-ladder li.current small {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.rank-ladder li.locked .emblem {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.rank-ladder li.locked b {
+  color: var(--ink-soft);
+}
+
+.rank-ladder small {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.rewards-rules {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.rewards-rules li {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  align-items: start;
+  gap: 10px;
+}
+
+.rewards-rules li > :first-child {
+  justify-self: center;
+  margin-top: 1px;
+}
+
+.rewards-rules .stars.tiny .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.flame {
+  display: grid;
+  color: #ff7a1a;
+}
+
+.flame .icon {
+  width: 22px;
+  height: 22px;
+}
+
+/* Окно «Новое звание!». */
+.rank-up .dialog {
+  gap: 10px;
+}
+
+.rank-up-kicker {
+  color: var(--accent);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* Огонёк серии в опросе. */
+.quiz-question {
+  margin-right: auto;
+}
+
+.streak-chip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  background: #fff1dc;
+  color: #b5651d;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.streak-chip .icon {
+  color: #ffa53a;
+}
+
+.streak-chip.hot {
+  background: #ff7a1a;
+  color: #fff;
+  animation: pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.streak-chip.hot .icon {
+  color: #fff3c4;
+}
+
+.quiz-feedback .bonus {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 1px 8px 1px 4px;
+  border-radius: 999px;
+  background: #ff7a1a;
+  color: #fff;
+  font-size: 0.95rem;
+  vertical-align: 1px;
+}
+
+.quiz-feedback .bonus .icon {
+  width: 1.05em;
+  height: 1.05em;
+  color: #fff3c4;
+}
+
+.summary-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  color: #c45a0e;
+  font-weight: 700;
+}
+
+.summary-streak .icon {
+  color: #ff7a1a;
+}
+
+.round-result .stars {
+  margin-top: 2px;
+}
+
+.lesson-rewards {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 440px);
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: 0 3px 0 var(--line);
+  text-align: left;
+}
+
+.lesson-rewards h3 {
+  font-family: var(--font-hand);
+  font-size: 1.8rem;
+  line-height: 1;
+  text-align: center;
 }

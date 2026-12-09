@@ -144,10 +144,10 @@
     "delivery": "firm, instructive, clear and educational Russian voice"
   },
   "line finish": {
-    "expected": "Обучение пройдено! Рисуйте понятно — и память не подведёт. Вперёд, к первому раунду!",
-    "heard": "Обучение пройдено, рисуйте понятно, и память не подведёт. Вперёд, к первому раунду.",
+    "expected": "Обучение пройдено! За каждый раунд — до трёх звёзд, за серию верных ответов — бонус, а баллы приносят новые звания. Вперёд, к первому раунду!",
+    "heard": "Обучение пройдено. За каждый раунд — до трёх звёзд, за серию верных ответов — бонус, а баллы приносят новые звания. Вперёд к первому раунду!",
     "ok": true,
-    "delivery": "Cheerfully instruction, enthusiastic and encouraging delivery."
+    "delivery": "Cheerfully and enthusiastically guiding with an encouraging gaming tone."
   },
   "line wrong_cell": {
     "expected": "Это не та ячейка. Нажмите «Отдалить» и коснитесь той, что горит.",

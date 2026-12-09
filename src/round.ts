@@ -1,11 +1,12 @@
 import { isCorrect } from './answer';
 import { audio, type Voice } from './audio';
 import { Board, CELLS, GRID, PALETTES, renderThumb } from './board';
-import { LAST_ROUND, QUIZ_SIZE, rulesFor, themeClass, themeOf, tierOf, type Mode, type RoundInfo, type Rules } from './content';
+import { LAST_ROUND, QUIZ_SIZE, passOf, rulesFor, themeClass, themeOf, type Mode, type RoundInfo, type Rules } from './content';
 import { Track, cellClip, numberClip, timedSchedule, type Clip, type Schedule } from './dictation';
-import { askCell, buildHud, nextCellFrom, setToolLayout, showAnswerFeedback, updateToolButtons, type Hud } from './hud';
+import { askCell, buildHud, nextCellFrom, setToolLayout, showAnswerFeedback, showStreak, updateToolButtons, type Hud } from './hud';
 import { MODE_NAMES, goalText, modeIcon, modePicker } from './modes';
-import { progress } from './progress';
+import { progress, type RoundOutcome } from './progress';
+import { QuizScore, STREAK_BONUS, STREAK_FROM, nextStarNeed, rankBar, rankUpDialog, starGoals, starRow, starWord } from './rewards';
 import { h, icon, plural, points, seconds, setScreen, signed } from './ui';
 
 const FINAL_SECONDS = 30;
@@ -70,6 +71,26 @@ function pickCells(count: number): number[] {
   return cells.slice(0, count);
 }
 
+const STAR_ORDINALS = ['Первая', 'Вторая', 'Третья'];
+
+/** Подсказка про звёзды на итогах: за сколько верных следующая звезда. stars — лучший результат раунда. */
+function starNote(round: number, stars: number): string {
+  const need = nextStarNeed(round, stars);
+  return need === null ? 'Собраны все три звезды!' : `${STAR_ORDINALS[stars]} звезда — за ${need} из ${QUIZ_SIZE}`;
+}
+
+/** Звёзды за раунд на итогах; если их больше, чем было, — «Рекорд». */
+function resultStars(outcome: RoundOutcome): HTMLElement {
+  const { stars, starsBefore } = outcome;
+  const record = stars > starsBefore && starsBefore > 0;
+  return h(
+    'div',
+    { class: 'results-stars' },
+    starRow(stars, 'big animated'),
+    record && h('small', {}, `Рекорд: ${stars} ${starWord(stars)} вместо ${starsBefore}`),
+  );
+}
+
 /**
  * Один раунд от экранов подготовки до итогов.
  * Без таймера голос называет ячейку, поле приближает её, и игрок рисует, сколько хочет: следующая ячейка — по «Готово».
@@ -107,6 +128,7 @@ class RoundSession {
   private skipping = false;
   private quizCell = 0;
   private numberVoice: Voice | null = null;
+  private readonly score: QuizScore;
 
   constructor(
     private readonly info: RoundInfo,
@@ -114,6 +136,7 @@ class RoundSession {
   ) {
     this.calm = rules.mode === 'calm';
     this.schedule = this.calm ? null : timedSchedule(info.cells, rules.delay);
+    this.score = new QuizScore(rules);
     this.cancelled = new Promise<never>((_, reject) => (this.cancel = () => reject(new Aborted())));
     this.cancelled.catch(() => {});
     this.ui = buildHud(`Раунд ${info.round}`, {
@@ -225,12 +248,14 @@ class RoundSession {
               `После слова — задержка ${seconds(delay)}, и звучит следующий номер.`,
       ),
       h(
-        'p',
+        'div',
         { class: 'ready-goal' },
-        `${goalText(round)}. За верный ответ ${signed(right)} ${points(right)}, за ошибку ${signed(-wrong)}.`,
+        h('p', {}, `${goalText(round)}. За верный ответ ${signed(right)} ${points(right)}, за ошибку ${signed(-wrong)}.`),
+        starGoals(round),
+        h('p', { class: 'ready-streak' }, icon('flame'), `С ${STREAK_FROM}-го верного ответа подряд — ещё ${signed(STREAK_BONUS)} за каждый`),
       ),
     );
-    await this.waitOrTap(5500, card);
+    await this.waitOrTap(6500, card);
     if (!this.sound) {
       show('', h('span', { class: 'spinner' }), h('p', {}, 'Загружаем голос…'));
       await this.guard(sound);
@@ -355,11 +380,12 @@ class RoundSession {
 
     const cells = pickCells(QUIZ_SIZE);
     const answers: QuizAnswer[] = [];
-    let score = 0;
+    const { score } = this;
+    showStreak(this.ui, 0);
     this.ui.quiz.hidden = false;
     for (const [i, cell] of cells.entries()) {
       this.ui.caption.textContent = `Вопрос ${i + 1} из ${cells.length}`;
-      this.ui.status.textContent = `Счёт: ${signed(score)}`;
+      this.ui.status.textContent = `Счёт: ${signed(score.score)}`;
       this.ui.bar.style.width = `${(i / cells.length) * 100}%`;
       this.quizCell = cell;
       this.board.focus(cell);
@@ -368,12 +394,11 @@ class RoundSession {
       const answer = await this.guard(reply);
       const word = this.info.cells[cell].word;
       const ok = answer !== null && isCorrect(answer, word);
-      const delta = ok ? this.rules.right : -this.rules.wrong;
-      score += delta;
+      const result = score.answer(ok);
       answers.push({ cell, word, answer, ok });
-      audio.sfx(ok ? 'correct' : 'wrong');
-      showAnswerFeedback(this.ui, ok, word, delta);
-      this.ui.status.textContent = `Счёт: ${signed(score)}`;
+      audio.sfx(!ok ? 'wrong' : result.bonus ? 'streak' : 'correct');
+      showAnswerFeedback(this.ui, ok, word, result);
+      this.ui.status.textContent = `Счёт: ${signed(score.score)}`;
       await this.waitOrTap(ok ? 1300 : 2600, this.ui.quiz);
     }
     this.ui.bar.style.width = '100%';
@@ -384,9 +409,9 @@ class RoundSession {
     this.phase = 'results';
     audio.playMusic();
     const { round } = this.info;
-    const correct = answers.filter((a) => a.ok).length;
-    const score = correct * this.rules.right - (answers.length - correct) * this.rules.wrong;
-    const passed = progress.finishRound(round, score, correct, this.rules.mode);
+    const { score, correct, bonus, bestStreak } = this.score;
+    const outcome = progress.finishRound(round, score, correct, this.rules.mode);
+    const { passed } = outcome;
     const following = round < LAST_ROUND ? round + 1 : null;
     // Пройден — дальше первый непройденный раунд; не пройден — этот же раунд ещё раз, после рекламы.
     const target = passed ? progress.nextRound() : round;
@@ -409,9 +434,9 @@ class RoundSession {
           ),
         );
 
-      const { pass } = tierOf(round);
+      const pass = passOf(round);
       const verdict = passed
-        ? [following ? `Раунд ${following} открыт` : 'Все раунды пройдены!', `Нужно было отгадать ${pass} из ${QUIZ_SIZE}`]
+        ? [following ? `Раунд ${following} открыт` : 'Все раунды пройдены!', starNote(round, Math.max(outcome.stars, outcome.starsBefore))]
         : [
             `Нужно отгадать ${pass} из ${QUIZ_SIZE}`,
             following && progress.unlocked(following)
@@ -436,12 +461,15 @@ class RoundSession {
           'div',
           { class: 'results paper-bg' },
           h('h1', {}, passed ? `Раунд ${round} пройден!` : `Раунд ${round} не пройден`),
+          resultStars(outcome),
           h('div', { class: `results-score ${score < 0 ? 'neg' : 'pos'}` }, signed(score), h('small', {}, points(score))),
           h(
             'p',
             { class: 'results-summary' },
-            `${MODE_NAMES[this.rules.mode]}: верно ${correct} из ${answers.length} · всего ${signed(progress.score).replace('+', '')} ${points(progress.score)}`,
+            `${MODE_NAMES[this.rules.mode]}: верно ${correct} из ${answers.length}`,
+            bonus > 0 && h('span', { class: 'summary-streak', title: `Лучшая серия: ${bestStreak} подряд` }, icon('flame'), `бонус за серии ${signed(bonus)}`),
           ),
+          rankBar(progress.rank, progress.score, 'results-rank'),
           h(
             'div',
             { class: `verdict ${passed ? 'ok' : 'bad'}` },
@@ -458,7 +486,23 @@ class RoundSession {
           ),
         ),
       );
+      this.celebrate(outcome);
     });
+  }
+
+  /** Звёзды загораются по одной, со звоном; потом — новое звание, если оно есть. */
+  private celebrate(outcome: RoundOutcome) {
+    const STAR_STEP = 380;
+    for (let i = 0; i < outcome.stars; i++) {
+      window.setTimeout(() => this.root.isConnected && audio.sfx('star'), 350 + i * STAR_STEP);
+    }
+    if (outcome.rankAfter > outcome.rankBefore) {
+      window.setTimeout(() => {
+        if (!this.root.isConnected) return;
+        audio.sfx('rank');
+        this.root.append(rankUpDialog(outcome.rankAfter, progress.score, () => {}));
+      }, 600 + outcome.stars * STAR_STEP);
+    }
   }
 
   private failure(): Promise<RoundExit> {

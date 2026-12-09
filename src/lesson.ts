@@ -3,9 +3,10 @@ import { isCorrect } from './answer';
 import { audio, type Voice } from './audio';
 import { Board, CELLS, PALETTES, renderThumb } from './board';
 import { rulesFor, themeClass, type Mode, type Theme } from './content';
-import { askCell, buildHud, nextCellFrom, setToolLayout, showAnswerFeedback, updateToolButtons, type Hud } from './hud';
+import { askCell, buildHud, nextCellFrom, setToolLayout, showAnswerFeedback, showStreak, updateToolButtons, type Hud } from './hud';
 import { tierTable } from './modes';
 import { progress } from './progress';
+import { QuizScore, rankBar, rewardsRules } from './rewards';
 import type { RoundExit } from './round';
 import { h, icon, points, setScreen, signed } from './ui';
 
@@ -131,9 +132,9 @@ class LessonSession {
       await this.intro();
       await this.calmPart();
       await this.timedPart();
-      const correct = await this.quiz();
+      const score = await this.quiz();
       await this.aboutModes();
-      return await this.finish(correct);
+      return await this.finish(score);
     } catch (e) {
       if (e instanceof Aborted) return 'menu';
       throw e;
@@ -227,7 +228,7 @@ class LessonSession {
     this.line = null;
   }
 
-  private async quiz(): Promise<number> {
+  private async quiz(): Promise<QuizScore> {
     this.board.focus(null);
     this.ui.status.textContent = 'Проверка памяти';
     this.ui.bar.style.width = '0%';
@@ -247,12 +248,13 @@ class LessonSession {
 
     const cells = shuffle(WORDS.map((_, i) => i)).slice(0, QUIZ_CELLS);
     const explained = new Set<'right' | 'wrong'>();
-    let score = 0;
-    let correct = 0;
+    // Счёт — как в раунде без таймера: ±1 за ответ и бонус за серию.
+    const score = new QuizScore(rulesFor(1, 'calm'));
+    showStreak(this.ui, 0);
     this.ui.quiz.hidden = false;
     for (const [i, cell] of cells.entries()) {
       this.ui.caption.textContent = `Вопрос ${i + 1} из ${cells.length}`;
-      this.ui.status.textContent = `Счёт: ${signed(score)}`;
+      this.ui.status.textContent = `Счёт: ${signed(score.score)}`;
       this.ui.bar.style.width = `${(i / cells.length) * 100}%`;
       this.quizCell = cell;
       this.board.focus(cell);
@@ -260,11 +262,10 @@ class LessonSession {
       this.sayNumber(cell);
       const answer = await this.guard(reply);
       const ok = answer !== null && isCorrect(answer, WORDS[cell]);
-      score += ok ? 1 : -1;
-      correct += ok ? 1 : 0;
-      audio.sfx(ok ? 'correct' : 'wrong');
-      showAnswerFeedback(this.ui, ok, WORDS[cell], ok ? 1 : -1);
-      this.ui.status.textContent = `Счёт: ${signed(score)}`;
+      const result = score.answer(ok);
+      audio.sfx(!ok ? 'wrong' : result.bonus ? 'streak' : 'correct');
+      showAnswerFeedback(this.ui, ok, WORDS[cell], result);
+      this.ui.status.textContent = `Счёт: ${signed(score.score)}`;
       // Первый верный и первый неверный ответ ведущий поясняет: так становится понятен счёт.
       const kind = ok ? 'right' : 'wrong';
       const shown = this.wait(ok ? QUIZ_FEEDBACK_MS.ok : QUIZ_FEEDBACK_MS.bad);
@@ -276,7 +277,7 @@ class LessonSession {
     this.ui.bar.style.width = '100%';
     this.ui.input.blur();
     this.ui.quiz.hidden = true;
-    return correct;
+    return score;
   }
 
   /** Какие раунды в каком режиме, сколько баллов дают и сколько слов нужно отгадать. */
@@ -297,12 +298,11 @@ class LessonSession {
     card.remove();
   }
 
-  private finish(correct: number): Promise<RoundExit> {
+  private finish({ score, correct, bonus }: QuizScore): Promise<RoundExit> {
     progress.markTutorialDone();
     const next = progress.nextRound();
     audio.playMusic();
     void this.say('finish');
-    const score = correct - (QUIZ_CELLS - correct);
     return this.guard(
       new Promise<RoundExit>((resolve) => {
         const items = WORDS.map((word, cell) =>
@@ -318,9 +318,20 @@ class LessonSession {
             'div',
             { class: 'results lesson-results paper-bg' },
             h('h1', {}, 'Обучение пройдено!'),
-            h('p', { class: 'results-summary' }, `Верно ${correct} из ${QUIZ_CELLS}: без таймера это было бы ${signed(score)} ${points(score)}.`),
-            h('p', { class: 'results-summary' }, 'Рисуйте понятно — и память не подведёт.'),
+            h(
+              'p',
+              { class: 'results-summary' },
+              `Верно ${correct} из ${QUIZ_CELLS}: в раунде это было бы ${signed(score)} ${points(score)}`,
+              bonus > 0 ? ', вместе с бонусом за серию.' : '.',
+            ),
             h('div', { class: 'results-grid lesson-grid' }, ...items),
+            h(
+              'section',
+              { class: 'lesson-rewards' },
+              h('h3', {}, 'Награды'),
+              rewardsRules(),
+              rankBar(progress.rank, progress.score),
+            ),
             h(
               'div',
               { class: 'results-actions' },

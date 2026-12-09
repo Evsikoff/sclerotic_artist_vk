@@ -1,4 +1,4 @@
-import { LAST_ROUND, QUIZ_SIZE, TIERS, rulesFor, tierOf, type Mode, type Rules } from './content';
+import { LAST_ROUND, QUIZ_SIZE, TIERS, passOf, rulesFor, tierOf, type Mode, type Rules } from './content';
 import { progress } from './progress';
 import { h, icon, plural, signed } from './ui';
 
@@ -18,7 +18,7 @@ const words = (n: number) => `${n} ${plural(n, ['слово', 'слова', 'с�
 
 /** Что нужно, чтобы пройти раунд: «Чтобы открыть раунд 6, отгадайте 5 слов из 9». */
 export function goalText(round: number): string {
-  const need = `отгадайте ${words(tierOf(round).pass)} из ${QUIZ_SIZE}`;
+  const need = `отгадайте ${words(passOf(round))} из ${QUIZ_SIZE}`;
   return round < LAST_ROUND ? `Чтобы открыть раунд ${round + 1}, ${need}` : `Чтобы пройти игру, ${need}`;
 }
 
@@ -91,7 +91,7 @@ export function tierTable(): HTMLElement {
         { class: 'tier' },
         h('b', { class: 'tier-rounds' }, `${t.first}–${t.last}`),
         h('div', { class: 'tier-modes' }, ...t.modes.map(modeTag)),
-        h('div', { class: 'tier-goal' }, h('b', {}, String(t.pass)), h('small', {}, `из ${QUIZ_SIZE}`)),
+        h('div', { class: 'tier-goal' }, h('b', {}, String(t.stars[0])), h('small', {}, `из ${QUIZ_SIZE}`)),
       ),
     ),
   );

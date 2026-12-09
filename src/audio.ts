@@ -10,7 +10,7 @@ export interface Voice {
   stop(): void;
 }
 
-type Sfx = 'tick' | 'go' | 'correct' | 'wrong';
+type Sfx = 'tick' | 'go' | 'correct' | 'wrong' | 'streak' | 'star' | 'rank';
 
 /**
  * Весь звук игры. Голос и эффекты идут через Web Audio: их можно запускать без жеста игрока
@@ -139,6 +139,21 @@ class GameAudio {
       case 'wrong':
         this.tone(233, t, 0.18, 'sawtooth', 0.07);
         this.tone(175, t + 0.15, 0.32, 'sawtooth', 0.07);
+        break;
+      case 'streak':
+        // Верный ответ в серии: та же мелодия, что у верного, и сверху ещё одна нота.
+        this.tone(784, t, 0.14, 'sine', 0.2);
+        this.tone(1175, t + 0.1, 0.18, 'sine', 0.2);
+        this.tone(1568, t + 0.2, 0.32, 'sine', 0.16);
+        break;
+      case 'star':
+        this.tone(1319, t, 0.12, 'triangle', 0.16);
+        this.tone(1976, t + 0.07, 0.35, 'sine', 0.12);
+        break;
+      case 'rank':
+        // Короткие фанфары: мажорное арпеджио.
+        [523, 659, 784, 1047].forEach((f, i) => this.tone(f, t + i * 0.12, i === 3 ? 0.7 : 0.2, 'triangle', 0.18));
+        this.tone(1568, t + 0.36, 0.7, 'sine', 0.08);
         break;
     }
   }

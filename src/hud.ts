@@ -1,4 +1,5 @@
 import type { Mode } from './content';
+import { STREAK_BONUS, STREAK_FROM, type AnswerScore } from './rewards';
 import { h, icon, signed } from './ui';
 
 /** Панели поверх поля, общие для раунда и обучения: шапка, инструменты, опрос. */
@@ -70,6 +71,7 @@ export function buildHud(title: string, act: HudActions) {
   );
   const dunno = h('button', { class: 'link-btn', type: 'button' }, 'Не помню');
   const feedback = h('div', { class: 'quiz-feedback', hidden: true });
+  const streak = h('div', { class: 'streak-chip', hidden: true });
   const quiz = h(
     'div',
     { class: 'quiz-panel', hidden: true },
@@ -77,6 +79,7 @@ export function buildHud(title: string, act: HudActions) {
       'div',
       { class: 'quiz-head' },
       question,
+      streak,
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Повторить номер', onclick: act.repeat }, icon('speaker')),
     ),
     form,
@@ -87,7 +90,7 @@ export function buildHud(title: string, act: HudActions) {
   const ui = {
     canvas, caption, status, done, bar, progressBar, menu, soundHint, top,
     undo, zoom, spoken, next, again, cellDone, tools,
-    quiz, question, input, form, dunno, feedback,
+    quiz, question, input, form, dunno, feedback, streak,
   };
   setToolLayout(ui, 'timed');
   return ui;
@@ -129,13 +132,32 @@ export function askCell(ui: Hud, cell: number): Promise<string | null> {
   });
 }
 
-/** points — сколько баллов принёс ответ: положительное число за верный, отрицательное за неверный. */
-export function showAnswerFeedback(ui: Hud, ok: boolean, word: string, points: number) {
+/** Под ответом: верно или нет, сколько баллов, и бонус, если идёт серия. */
+export function showAnswerFeedback(ui: Hud, ok: boolean, word: string, score: AnswerScore) {
   const { dunno, feedback } = ui;
   dunno.hidden = true;
   feedback.hidden = false;
   feedback.className = `quiz-feedback ${ok ? 'ok' : 'bad'}`;
-  feedback.textContent = ok ? `Верно! ${signed(points)}` : `Правильный ответ: «${word}». ${signed(points)}`;
+  if (!ok) {
+    feedback.textContent = `Правильный ответ: «${word}». ${signed(score.points)}`;
+  } else if (score.bonus) {
+    feedback.replaceChildren(`Верно! ${signed(score.points)} `, h('span', { class: 'bonus' }, icon('flame'), `серия ${score.streak}: ${signed(score.bonus)}`));
+  } else {
+    feedback.textContent = `Верно! ${signed(score.points)}`;
+  }
+  showStreak(ui, score.streak);
+}
+
+/** Огонёк серии в опросе: с двух верных подряд, а с третьего каждый верный ответ даёт бонус. */
+export function showStreak(ui: Pick<Hud, 'streak'>, streak: number) {
+  const { streak: chip } = ui;
+  chip.hidden = streak < STREAK_FROM - 1;
+  const hot = streak >= STREAK_FROM;
+  chip.classList.toggle('hot', hot);
+  chip.replaceChildren(icon('flame'), String(streak));
+  chip.title = hot
+    ? `Серия: ${streak} верных подряд. За каждый следующий — ещё ${signed(STREAK_BONUS)}`
+    : `Ещё один верный ответ — и пойдёт бонус ${signed(STREAK_BONUS)} за серию`;
 }
 
 /** Ячейка по стрелке: следующая, а с общего вида — та, что сейчас горит. */

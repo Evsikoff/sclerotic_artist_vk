@@ -1,10 +1,11 @@
 import logoUrl from '../images/logo.png';
 import { audio } from './audio';
-import { QUIZ_SIZE, ROUNDS, rulesFor, themeClass, themeOf, tierOf, type Mode, type RoundInfo, type Rules } from './content';
+import { ROUNDS, rulesFor, themeClass, themeOf, tierOf, type Mode, type RoundInfo, type Rules } from './content';
 import { MODE_NAMES, goalText, modePicker } from './modes';
 import { progress } from './progress';
+import { rankBar, rewardsGuide, starRow } from './rewards';
 import type { RoundStart } from './round';
-import { h, icon, points, setScreen, showLayer, signed } from './ui';
+import { h, icon, setScreen, showLayer, signed } from './ui';
 
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -38,13 +39,7 @@ export function showMenu(): Promise<RoundStart> {
           'div',
           { class: 'menu-inner' },
           h('img', { class: 'menu-logo', src: logoUrl, alt: 'Художник-склеротик' }),
-          h(
-            'div',
-            { class: 'score-pill' },
-            h('span', { class: 'score-star' }, icon('star')),
-            h('b', {}, signed(progress.score).replace('+', '')),
-            points(progress.score),
-          ),
+          profileCard(),
           nextCard(next, played.length > 0, play, skipLesson),
           next !== 0 &&
             h('div', { class: 'help-row' }, h('button', { class: 'help-btn', onclick: () => play(0) }, icon('pencil'), 'Обучение')),
@@ -80,6 +75,33 @@ export function showMenu(): Promise<RoundStart> {
 
     render();
   });
+}
+
+/** Звание, баллы и звёзды игрока. По нажатию — лестница званий и правила наград. */
+function profileCard() {
+  const stars = () =>
+    h('div', { class: 'profile-stars' }, h('span', { class: 'star on' }, icon('star')), h('b', {}, String(progress.totalStars)), `из ${progress.allStars}`);
+  const open = () => {
+    const dialog = h(
+      'div',
+      { class: 'overlay' },
+      h(
+        'div',
+        { class: 'dialog rewards-dialog' },
+        h('h2', {}, 'Награды'),
+        h('div', { class: 'rewards-head' }, rankBar(progress.rank, progress.score), stars()),
+        rewardsGuide(progress.rank),
+        h('button', { class: 'btn', onclick: () => dialog.remove() }, 'Понятно'),
+      ),
+    );
+    showLayer(dialog);
+  };
+  return h(
+    'button',
+    { class: 'profile-card', onclick: open, 'aria-label': 'Награды и звания' },
+    rankBar(progress.rank, progress.score),
+    stars(),
+  );
 }
 
 function nextCard(next: number | null, playedAny: boolean, play: (round: number, mode?: Mode) => void, skipLesson: () => void) {
@@ -146,7 +168,7 @@ function roundItem(r: RoundInfo, onReplay: () => void) {
       'div',
       { class: `round-result ${record.best < 0 ? 'neg' : 'pos'}` },
       h('b', {}, signed(record.best)),
-      h('small', {}, `${record.bestCorrect} из ${QUIZ_SIZE}`),
+      starRow(record.stars, 'tiny'),
     ),
     h(
       'button',
