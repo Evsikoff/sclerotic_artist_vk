@@ -75,7 +75,7 @@ function nextCard(next: number | null, playedAny: boolean, play: (round: number)
       { class: 'next-card lesson' },
       h('div', { class: 'next-kicker' }, 'Начните с обучения'),
       h('h2', {}, 'Раунд 0'),
-      h('p', {}, 'Пять слов без спешки: правила, рисование и все способы ходить по ячейкам.'),
+      h('p', {}, 'Нарисуйте пять слов в своём темпе, а потом попробуйте вспомнить их по рисункам.'),
       h('button', { class: 'btn btn-yellow btn-lg', onclick: () => play(0) }, icon('play'), 'Играть'),
       h('button', { class: 'next-skip', onclick: skipLesson }, 'Я уже умею играть'),
     );

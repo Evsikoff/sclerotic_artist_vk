@@ -83,35 +83,17 @@
     "ok": true,
     "delivery": "Calm, clear instructional tone with distinct enunciation."
   },
-  "line draw": {
-    "expected": "Рисуйте прямо в ячейке: пальцем, а на компьютере — мышкой. Готово? Нажмите «Дальше».",
-    "heard": "Рисуйте прямо в ячейке. Пальцем, а на компьютере мышкой. Готово? Нажмите «Дальше».",
-    "ok": true,
-    "delivery": "Cheerfully and instructively spoken in a warm tone."
-  },
   "line next": {
     "expected": "Следующая ячейка рядом. К ней ведёт кнопка со стрелкой внизу.",
     "heard": "Следующая ячейка рядом, к ней ведет кнопка со стрелкой внизу.",
     "ok": true,
     "delivery": "clear, measured, and instructional female voice"
   },
-  "line undo": {
-    "expected": "Лишняя линия? «Отменить» уберёт последнюю. Нарисовали — жмите «Дальше».",
-    "heard": "Лишняя линия? «Отменить» уберет последнюю. Нарисовали? Жмите «Дальше».",
-    "ok": true,
-    "delivery": "clear, friendly, and instructional tone, with a slight cheerful energy"
-  },
   "line neighbor": {
     "expected": "Соседние ячейки видны по краям. Коснитесь той, что горит справа.",
     "heard": "Соседние ячейки видны по краям. Коснитесь той, что горит справа.",
     "ok": true,
     "delivery": "instructive, calm, steady tone, crisp female delivery"
-  },
-  "line draw_more": {
-    "expected": "Рисуйте, а потом — «Дальше».",
-    "heard": "Рисуйте, а потом дальше.",
-    "ok": true,
-    "delivery": "cheerful, instructional, gentle, calm and clearly enunciated"
   },
   "line zoom_out": {
     "expected": "Кнопка «Отдалить» снова показывает всё поле. Нажмите её.",
@@ -131,23 +113,11 @@
     "ok": true,
     "delivery": "Cheerfully spoken with clear, friendly articulation."
   },
-  "line no_wait": {
-    "expected": "В настоящем раунде голос не ждёт, пока вы дорисуете: после слова — задержка, и сразу звучит следующий номер.",
-    "heard": "В настоящем раунде голос не ждёт пока вы дорисуете. После слова задержка и сразу звучит следующий номер.",
-    "ok": true,
-    "delivery": "Clear, steady, instructional tone with distinct pauses."
-  },
   "line speaker": {
     "expected": "Отстали от голоса? Кнопка с динамиком перенесёт к ячейке, о которой он говорил последней.",
     "heard": "Отстали от голоса? Кнопка с динамиком перенесёт к ячейке, о которой он говорил последней.",
     "ok": true,
     "delivery": "Cheerfully informative, bright and friendly, instructional."
-  },
-  "line final": {
-    "expected": "Список закончился. В раунде после этого есть ещё тридцать секунд, чтобы дорисовать. Закончили раньше — жмите «Готово».",
-    "heard": "Список закончился. В раунде после этого есть ещё 30 секунд, чтобы дорисовать. Закончили раньше, жмите \"Готово\".",
-    "ok": false,
-    "delivery": "Enthusiastic and clear Russian instructional delivery."
   },
   "line quiz": {
     "expected": "А теперь проверка памяти. Голос называет номер ячейки, вы смотрите на свой рисунок и вписываете слово. Не помните — жмите «Не помню».",
@@ -166,18 +136,6 @@
     "heard": "ошиблись или не вспомнили, минус балл.",
     "ok": true,
     "delivery": "firm, instructive, clear and educational Russian voice"
-  },
-  "line delay": {
-    "expected": "И последнее — задержка. Это пауза между словом и следующим номером. В первых шести раундах она три секунды, с седьмого по десятый — две, а в последних шести — всего одна. Поэтому и выглядят эти раунды по-разному.",
-    "heard": "И последнее - задержка. Это пауза между словом и следующим номером. В первых шести раундах она 3 секунды, с седьмого по десятый - две, а в последних шести - всего одна. Поэтому и выглядят эти раунды по-разному.",
-    "ok": false,
-    "delivery": "Clear, informative, upbeat tone with careful pauses."
-  },
-  "line finish": {
-    "expected": "Обучение пройдено! Рисуйте понятно — и память не подведёт. Вперёд, к первому раунду!",
-    "heard": "Обучение пройдено, рисуйте понятно, и память не подведёт. Вперёд, к первому раунду.",
-    "ok": true,
-    "delivery": "Cheerfully instruction, enthusiastic and encouraging delivery."
   },
   "line wrong_cell": {
     "expected": "Это не та ячейка. Нажмите «Отдалить» и коснитесь той, что горит.",

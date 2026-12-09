@@ -959,6 +959,7 @@ button:disabled {
 }
 
 .lesson-card {
+  justify-content: safe center;
   overflow-y: auto;
 }
 

@@ -2,7 +2,7 @@ import script from '../voiceover/tutorial/script.json';
 import { isCorrect } from './answer';
 import { audio, type Voice } from './audio';
 import { Board, CELLS, PALETTES, renderThumb } from './board';
-import { TIERS, delayClass } from './content';
+import { QUIZ_SIZE, TIERS, delayClass } from './content';
 import { askCell, buildHud, nextCellFrom, showAnswerFeedback, updateToolButtons, type Hud } from './hud';
 import { progress } from './progress';
 import type { RoundExit } from './round';
@@ -59,7 +59,9 @@ class LessonSession {
   private spoken: number | null = null;
   private quizCell = 0;
   private numberVoice: Voice | null = null;
-  private finished = false;
+  private confirmed = false;
+  private wordPrompt: AudioBuffer | null = null;
+  private promptVoice: Voice | null = null;
 
   constructor() {
     this.cancelled = new Promise<never>((_, reject) => (this.cancel = () => reject(new Aborted())));
@@ -67,7 +69,7 @@ class LessonSession {
     this.ui = buildHud('Раунд 0 · обучение', {
       menu: () => this.confirmExit(),
       done: () => {
-        this.finished = true;
+        this.confirmed = true;
         this.poke();
       },
       undo: () => this.board.undo(),
@@ -84,7 +86,7 @@ class LessonSession {
     this.coachButton = h('button', { class: 'btn btn-small coach-btn', hidden: true });
     const replay = h(
       'button',
-      { class: 'coach-voice', 'aria-label': 'Повторить подсказку', onclick: () => this.line && void this.say(this.line) },
+      { class: 'coach-voice', 'aria-label': 'Повторить инструкцию ведущего', onclick: () => this.line && void this.say(this.line) },
       icon('speaker'),
     );
     this.coach = h('div', { class: 'coach', hidden: true }, replay, this.coachText, this.coachButton);
@@ -111,7 +113,7 @@ class LessonSession {
       await this.intro();
       await this.drawing();
       const correct = await this.quiz();
-      await this.aboutDelay();
+      await this.showRoundRules();
       return await this.finish(correct);
     } catch (e) {
       if (e instanceof Aborted) return 'menu';
@@ -147,9 +149,16 @@ class LessonSession {
   }
 
   private async drawing() {
-    // 1. Коснуться ячейки на общем виде — она приблизится. Нарисовать.
+    // 1. Как в свободном раунде, первая ячейка приближается автоматически.
     await this.dictate(0, 'listen');
-    await this.moveTo(0, 'tap_cell');
+    this.board.focus(0);
+    const { repeatHint } = this.ui;
+    this.hint('repeat_hint', [repeatHint]);
+    await this.guard(new Promise<void>((resolve) => (repeatHint.onclick = () => resolve())));
+    repeatHint.disabled = true;
+    this.showCoach('Слушайте номер и слово…', true);
+    await this.guard(this.playWord());
+    this.enableRepeat();
     await this.drawIn(0, 'draw');
 
     // 2. Стрелка ведёт к следующей ячейке. «Отменить» убирает последнюю линию.
@@ -175,20 +184,11 @@ class LessonSession {
       await this.button('Понятно');
     }
 
-    // 5. Голос не ждёт: кнопка с динамиком возвращает к ячейке, о которой он договорил.
+    // 5. Кнопка с динамиком возвращает к последней озвученной ячейке.
     await this.dictate(4);
     await this.moveTo(4, 'speaker', [this.ui.spoken]);
-    await this.drawIn(4, 'draw_more');
-
-    // После списка игрок сам переходит к опросу.
+    await this.drawIn(4, 'final');
     this.setLit(null);
-    this.ui.status.textContent = 'Рисунки готовы?';
-    this.ui.done.hidden = false;
-    this.stopNarrator();
-    this.showCoach('Закончили рисовать? Нажмите «Готово», чтобы перейти к отгадыванию.', true);
-    this.setTargets([this.ui.done]);
-    await this.until(() => this.finished);
-
     this.setTargets([]);
     this.board.interactive = false;
     this.ui.done.hidden = true;
@@ -207,6 +207,7 @@ class LessonSession {
       { class: 'ready lesson-card alert' },
       h('div', { class: 'ready-title' }, 'Рисунок готов!'),
       h('p', {}, LINES.quiz),
+      h('p', {}, `В тренировке всего ${QUIZ_CELLS} вопроса. Тренировочные баллы в общий счёт не входят.`),
       start,
     );
     this.root.append(card);
@@ -249,13 +250,13 @@ class LessonSession {
     return correct;
   }
 
-  private async aboutDelay() {
+  private async showRoundRules() {
     const next = h('button', { class: 'btn btn-yellow btn-lg' }, 'Дальше');
     const card = h(
       'div',
       { class: 'ready lesson-card' },
-      h('div', { class: 'ready-title' }, 'Режимы игры'),
-      h('p', {}, 'Без таймера нажимайте «Готово» после каждого рисунка. В игре на время голос сам называет следующее слово.'),
+      h('div', { class: 'ready-title' }, 'Как пройти раунд'),
+      h('p', {}, 'Угадайте нужное число слов за одну попытку, чтобы пройти раунд. При игре на время слова сменяются сами, а в конце есть ещё 30 секунд на рисунки.'),
       h(
         'div',
         { class: 'delay-tiers' },
@@ -265,19 +266,22 @@ class LessonSession {
             { class: `delay-tier ${delayClass(t.palette)}` },
             h('small', {}, `Раунды ${t.first}–${t.last}`),
             h('strong', {}, t.modes === 'free' ? 'Без таймера' : `Пауза ${t.delay} с`),
-            h('small', {}, t.modes === 'choice' ? 'Можно без таймера' : t.modes === 'timed' ? 'Только на время' : 'В своём темпе'),
+            h('small', {}, t.modes === 'choice' ? `Без таймера ±1 · на время ±${t.stake}` : `${t.modes === 'timed' ? 'Только на время' : 'В своём темпе'} · ±${t.stake}`),
+            h('small', {}, `Угадайте ${t.requiredCorrect} из ${QUIZ_SIZE}`),
           ),
         ),
       ),
       next,
     );
     this.root.append(card);
+    void this.say('delay');
     await this.guard(new Promise<void>((resolve) => (next.onclick = () => resolve())));
     this.stopNarrator();
     card.remove();
   }
 
   private finish(correct: number): Promise<RoundExit> {
+    const firstCompletion = !progress.tutorialDone;
     progress.markTutorialDone();
     const next = progress.nextRound();
     audio.playMusic();
@@ -297,9 +301,8 @@ class LessonSession {
           h(
             'div',
             { class: 'results lesson-results paper-bg' },
-            h('h1', {}, 'Обучение пройдено!'),
-            h('p', { class: 'results-summary' }, `Верно ${correct} из ${QUIZ_CELLS}: в игре это было бы ${signed(score)} ${points(score)}.`),
-            h('p', { class: 'results-summary' }, 'Рисуйте понятно — и память не подведёт.'),
+            h('h1', {}, firstCompletion ? 'Обучение пройдено! Открыт раунд 1' : 'Обучение пройдено!'),
+            h('p', { class: 'results-summary' }, `Верно ${correct} из ${QUIZ_CELLS} · за тренировку ${signed(score)} ${points(score)}.`),
             h('div', { class: 'results-grid lesson-grid' }, ...items),
             h(
               'div',
@@ -324,13 +327,14 @@ class LessonSession {
       this.showCoach('Слушайте…', true);
     }
     this.setLit(cell);
-    await this.guard(this.voice(numberUrl(cell)));
-    await this.wait(NUMBER_PAUSE_MS);
-    await this.guard(this.voice(wordUrl(cell)));
+    this.wordPrompt = this.makeWordPrompt(cell);
+    this.ui.caption.textContent = `Обучение · Слово ${cell + 1} из ${WORDS.length}`;
+    await this.guard(this.playWord());
     // В обучении слово остаётся и надписью: его видно, даже если голос не расслышали или он не загрузился.
     this.ui.status.textContent = `№${cell + 1} — «${WORDS[cell]}»`;
     this.spoken = cell;
     this.updateTools();
+    this.enableRepeat();
     await this.wait(300);
   }
 
@@ -352,10 +356,22 @@ class LessonSession {
     });
   }
 
-  /** Ждёт рисунка в ячейке и нажатия «Дальше»: кнопка оживает после первой линии. */
+  /** Зелёная кнопка подтверждает рисунок в озвученной ячейке после первой линии. */
   private async drawIn(cell: number, id: LineId, targets: HTMLElement[] = []) {
-    this.hint(id, targets);
-    await this.button('Дальше', () => this.board.strokes[cell].length > 0);
+    const { done, repeatHint } = this.ui;
+    this.confirmed = false;
+    done.hidden = false;
+    this.hint(id, [...targets, done]);
+    await this.until(() => {
+      done.disabled = this.board.strokes[cell].length === 0;
+      return this.confirmed && !done.disabled;
+    });
+    this.promptVoice?.stop();
+    this.stopNarrator();
+    done.hidden = true;
+    repeatHint.hidden = true;
+    repeatHint.onclick = null;
+    this.setTargets([]);
     this.ui.bar.style.width = `${((cell + 1) / WORDS.length) * 100}%`;
   }
 
@@ -383,20 +399,15 @@ class LessonSession {
     }
   }
 
-  private button(label: string, enabled: () => boolean = () => true): Promise<void> {
+  private button(label: string): Promise<void> {
     const btn = this.coachButton;
     btn.textContent = label;
     btn.hidden = false;
-    const refresh = () => (btn.disabled = !enabled());
-    refresh();
-    this.watchers.add(refresh);
     return this.guard(
       new Promise<void>((resolve) => {
         btn.onclick = () => {
-          if (!enabled()) return;
           btn.onclick = null;
           btn.hidden = true;
-          this.watchers.delete(refresh);
           resolve();
         };
       }),
@@ -470,18 +481,39 @@ class LessonSession {
     return Promise.race([all, new Promise<void>((resolve) => setTimeout(resolve, 10000))]);
   }
 
-  private voice(url: string): Promise<void> {
-    const buffer = this.buffers.get(url);
-    if (!buffer) return this.wait(600);
-    const voice = audio.play(buffer);
-    this.voices.add(voice);
-    void voice.ended.then(() => this.voices.delete(voice));
-    return voice.ended;
+  /** Собирает номер, паузу и слово в одну реплику, чтобы повтор можно было прервать целиком. */
+  private makeWordPrompt(cell: number): AudioBuffer | null {
+    const number = this.buffers.get(numberUrl(cell));
+    const word = this.buffers.get(wordUrl(cell));
+    if (!number || !word) return word ?? number ?? null;
+    const rate = audio.ctx.sampleRate;
+    const wordStart = number.length + Math.round(NUMBER_PAUSE_MS * rate / 1000);
+    const prompt = audio.ctx.createBuffer(1, wordStart + word.length, rate);
+    const channel = prompt.getChannelData(0);
+    channel.set(number.getChannelData(0));
+    channel.set(word.getChannelData(0), wordStart);
+    return prompt;
+  }
+
+  private enableRepeat() {
+    const { repeatHint } = this.ui;
+    repeatHint.hidden = false;
+    repeatHint.disabled = false;
+    repeatHint.onclick = () => { void this.playWord(); };
+  }
+
+  private playWord(): Promise<void> {
+    this.stopNarrator();
+    this.promptVoice?.stop();
+    if (!this.wordPrompt) return Promise.resolve();
+    this.promptVoice = audio.play(this.wordPrompt);
+    return this.promptVoice.ended;
   }
 
   /** Ведущий читает подсказку; прежняя подсказка обрывается. */
   private say(id: LineId): Promise<void> {
     this.stopNarrator();
+    this.promptVoice?.stop();
     const buffer = this.buffers.get(lineUrl(id));
     if (!buffer) return Promise.resolve();
     const voice = audio.play(buffer);
@@ -565,6 +597,7 @@ class LessonSession {
 
   private dispose() {
     cancelAnimationFrame(this.raf);
+    this.promptVoice?.stop();
     for (const voice of this.voices) voice.stop();
     this.watchers.clear();
     window.removeEventListener('keydown', this.onKey);
