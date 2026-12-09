@@ -291,20 +291,31 @@ class RoundSession {
 
   private async drawAtOwnPace(dictation: AudioBuffer) {
     const { cells } = this.info;
-    const { done, caption, bar } = this.ui;
+    const { done, repeatHint, caption, bar } = this.ui;
+    repeatHint.hidden = false;
     done.hidden = false;
     for (const [i, cell] of cells.entries()) {
       done.disabled = true;
+      repeatHint.disabled = true;
       caption.textContent = `Раунд ${this.info.round} · Слово ${i + 1} из ${cells.length}`;
       bar.style.width = `${100 * i / cells.length}%`;
       this.setHighlight(i);
       this.board.focus(i);
-      const phrase = this.say(dictation, cell.numberStartMs / 1000, cell.phraseMs / 1000);
-      await this.guard(phrase.ended);
+      const sayHint = () => this.say(dictation, cell.numberStartMs / 1000, cell.phraseMs / 1000);
+      await this.guard(sayHint().ended);
+      let replay: Voice | undefined;
+      repeatHint.onclick = () => {
+        replay?.stop();
+        replay = sayHint();
+      };
+      repeatHint.disabled = false;
       done.disabled = false;
       await this.guard(new Promise<void>((resolve) => (this.endPhase = resolve)));
       this.endPhase = null;
+      repeatHint.onclick = null;
+      replay?.stop();
     }
+    repeatHint.hidden = true;
   }
 
   /** Возвращает true, если игрок нажал «Готово», не дожидаясь конца отсчёта. */

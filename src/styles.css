@@ -769,6 +769,23 @@ button:disabled {
   box-shadow: 0 -2px 0 var(--bar-shadow);
 }
 
+.hud-bottom .btn {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+
+.hud-repeat {
+  grid-column: span 2;
+}
+
+.hud-done {
+  grid-column: 1 / -1;
+}
+
+.hud-repeat:not([hidden]) + .hud-done {
+  grid-column: span 2;
+}
+
 .tool {
   display: flex;
   flex-direction: column;

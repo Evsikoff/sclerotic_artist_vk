@@ -22,19 +22,23 @@ export function buildHud(title: string, act: HudActions) {
   const canvas = h('canvas', { class: 'board' });
   const caption = h('div', { class: 'hud-caption' }, title);
   const status = h('div', { class: 'hud-status' }, 'Приготовьтесь');
-  const done = h('button', { class: 'btn btn-green btn-small', hidden: true, onclick: act.done }, icon('check'), 'Готово');
   const bar = h('i');
   const progressBar = h('div', { class: 'hud-progress' }, bar);
   const menu = h('button', { class: 'icon-btn', 'aria-label': 'Пауза', onclick: act.menu }, icon('pause'));
   const soundHint = h('div', { class: 'sound-hint', hidden: true }, icon('speaker'), 'Коснитесь экрана, чтобы вернуть звук');
-  const top = h('header', { class: 'hud-top' }, menu, h('div', { class: 'hud-center' }, caption, status), done, progressBar, soundHint);
+  const top = h('header', { class: 'hud-top' }, menu, h('div', { class: 'hud-center' }, caption, status), progressBar, soundHint);
 
   const undo = toolButton('undo', 'Отменить', act.undo);
   const zoom = toolButton('grid', 'Отдалить', act.zoomOut);
   const spoken = toolButton('speaker', '', act.spoken);
   spoken.title = 'К ячейке, о которой голос говорил последней';
   const next = toolButton('arrow', '', act.next);
-  const tools = h('footer', { class: 'hud-bottom', hidden: true }, undo, zoom, spoken, next);
+  const repeatHint = h('button', { class: 'btn btn-light btn-small hud-repeat', hidden: true },
+    icon('replay'), h('span', {}, 'Повторить подсказку'));
+  const doneNumber = h('span');
+  const done = h('button', { class: 'btn btn-green btn-small hud-done', hidden: true, onclick: act.done },
+    icon('check'), 'Готово', doneNumber);
+  const tools = h('footer', { class: 'hud-bottom', hidden: true }, undo, zoom, spoken, next, repeatHint, done);
 
   const question = h('div', { class: 'quiz-question' });
   const input = h('input', {
@@ -71,7 +75,7 @@ export function buildHud(title: string, act: HudActions) {
     feedback,
   );
 
-  return { canvas, caption, status, done, bar, progressBar, menu, soundHint, top, undo, zoom, spoken, next, tools, quiz, question, input, form, dunno, feedback };
+  return { canvas, caption, status, done, doneNumber, repeatHint, bar, progressBar, menu, soundHint, top, undo, zoom, spoken, next, tools, quiz, question, input, form, dunno, feedback };
 }
 
 /** Показывает вопрос «Что было в ячейке №…?» и ждёт ответа; null — «Не помню». */
@@ -119,6 +123,7 @@ export function updateToolButtons(ui: Hud, state: { canUndo: boolean; focused: n
   undo.disabled = !state.canUndo;
   zoom.disabled = state.focused === null;
   spoken.disabled = state.spoken === null || state.spoken === state.focused;
+  ui.doneNumber.textContent = state.spoken === null ? '' : `№${state.spoken + 1}`;
   spoken.querySelector('span')!.textContent = state.spoken === null ? '№—' : `№${state.spoken + 1}`;
   next.querySelector('span')!.textContent = `№${state.next + 1}`;
   // С правого края следующая ячейка — в начале нового ряда, рядом её не видно: подсказываем кнопку.

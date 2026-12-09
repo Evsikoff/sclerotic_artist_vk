@@ -471,7 +471,7 @@ pos = { x: 250, y: 300 };
 await finger(true);
 speech = say('done');
 await sleep(1200);
-await tap(await center('.hud-top .btn-green'));
+await tap(await center('.hud-bottom .btn-green'));
 await finger(false);
 await speech;
 await sleep(500);
