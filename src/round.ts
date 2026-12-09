@@ -1,7 +1,7 @@
 import { isCorrect } from './answer';
 import { audio, type Voice } from './audio';
 import { Board, CELLS, GRID, PALETTES, renderThumb } from './board';
-import { QUIZ_SIZE, delayClass, type RoundInfo } from './content';
+import { ROUNDS, QUIZ_SIZE, delayClass, quizGoal, type Mode, type RoundInfo } from './content';
 import { askCell, buildHud, nextCellFrom, showAnswerFeedback, updateToolButtons, type Hud } from './hud';
 import { progress } from './progress';
 import { h, icon, plural, points, seconds, setScreen, signed } from './ui';
@@ -34,8 +34,31 @@ interface QuizAnswer {
 
 class Aborted extends Error {}
 
-export function playRound(info: RoundInfo): Promise<RoundExit> {
-  return new RoundSession(info).run();
+export async function playRound(info: RoundInfo): Promise<RoundExit> {
+  const mode = info.tier.modes === 'choice' ? await chooseMode(info) : info.tier.modes;
+  if (mode === 'menu') return 'menu';
+  return new RoundSession(info, mode).run();
+}
+
+function chooseMode(info: RoundInfo): Promise<Mode | 'menu'> {
+  return new Promise((resolve) => {
+    const choose = (mode: Mode | 'menu') => {
+      void audio.resume();
+      resolve(mode);
+    };
+    setScreen(h('div', { class: 'screen paper-bg' },
+      h('div', { class: 'overlay' },
+        h('section', { class: 'dialog', 'aria-labelledby': 'mode-title' },
+          h('h2', { id: 'mode-title' }, `Раунд ${info.round}`),
+          h('p', {}, 'Как будете рисовать?'),
+          h('button', { class: 'btn btn-light', onclick: () => choose('free') }, 'Без таймера · ±1 балл'),
+          h('button', { class: 'btn', onclick: () => choose('timed') },
+            `На время · ${info.tier.delay} с · ±${info.tier.stake} ${points(info.tier.stake)}`),
+          h('button', { class: 'link-btn', onclick: () => choose('menu') }, 'На главную'),
+        ),
+      ),
+    ));
+  });
 }
 
 function loadSound(info: RoundInfo): Promise<RoundSound> {
@@ -73,21 +96,21 @@ class Track {
   private ctxStart = 0;
 
   constructor(
-    private readonly buffer: AudioBuffer,
+    private readonly duration: number,
     private readonly start: number,
-    private readonly play: (buffer: AudioBuffer, offset: number) => Voice,
+    private readonly play: (offset: number) => Voice,
   ) {}
 
   sync(now: number) {
     if (audio.ctx.state !== 'running') return;
     const offset = now - this.start;
-    if (offset >= this.buffer.duration) {
+    if (offset >= this.duration) {
       this.stop();
       return;
     }
     if (this.voice && Math.abs(audio.ctx.currentTime - this.ctxStart - offset) < MAX_DRIFT) return;
     this.voice?.stop();
-    this.voice = this.play(this.buffer, Math.max(0, offset));
+    this.voice = this.play(Math.max(0, offset));
     this.ctxStart = audio.ctx.currentTime - offset;
   }
 
@@ -99,7 +122,7 @@ class Track {
 
 /**
  * Один раунд от экранов подготовки до итогов.
- * Рисование (диктовка и 30 секунд) идёт по настоящим часам, и остановить его нельзя.
+ * Рисование на время (диктовка и 30 секунд) идёт по настоящим часам, и остановить его нельзя.
  * Остальное считается по часам аудиоконтекста: на паузе контекст стоит, и задержки замирают вместе со звуком.
  */
 class RoundSession {
@@ -127,11 +150,11 @@ class RoundSession {
   private quizCell = 0;
   private numberVoice: Voice | null = null;
 
-  constructor(private readonly info: RoundInfo) {
+  constructor(private readonly info: RoundInfo, private readonly mode: Mode) {
     this.cancelled = new Promise<never>((_, reject) => (this.cancel = () => reject(new Aborted())));
     this.cancelled.catch(() => {});
     this.ui = buildHud(`Раунд ${info.round}`, {
-      menu: () => (this.drawing ? this.confirmExit() : this.pause()),
+      menu: () => (this.pausable ? this.pause() : this.confirmExit()),
       done: () => this.endPhase?.(),
       undo: () => this.board.undo(),
       zoomOut: () => this.board.focus(null),
@@ -142,10 +165,10 @@ class RoundSession {
       next: () => this.board.focus(this.nextCell()),
       repeat: () => this.sayNumber(this.quizCell),
     });
-    this.board = new Board(this.ui.canvas, PALETTES[info.delay]);
+    this.board = new Board(this.ui.canvas, PALETTES[info.tier.palette]);
     this.board.onChange = () => this.updateTools();
     const { canvas, top, tools, quiz } = this.ui;
-    this.root = h('div', { class: `screen round ${delayClass(info.delay)}` }, canvas, top, tools, quiz);
+    this.root = h('div', { class: `screen round ${delayClass(info.tier.palette)}` }, canvas, top, tools, quiz);
     // Телефон может вернуть звук только по нажатию — во время рисования об этом просит подсказка soundHint.
     this.root.addEventListener(
       'pointerdown',
@@ -171,8 +194,7 @@ class RoundSession {
       sound.then((s) => (this.sound = s), () => {});
       await this.ready(sound);
       const s = await this.guard(sound);
-      await this.dictate(s);
-      const early = await this.finalSeconds(s);
+      const early = await this.draw(s);
       const answers = await this.quiz(s, early);
       return await this.results(answers);
     } catch (e) {
@@ -201,10 +223,11 @@ class RoundSession {
 
     show(
       '',
-      h('div', { class: 'ready-kicker' }, this.info.delay === 1 ? 'Сложный раунд' : 'Раунд'),
+      h('div', { class: 'ready-kicker' }, this.info.tier.modes === 'timed' ? 'Сложный раунд' : 'Раунд'),
       h('div', { class: 'ready-number' }, String(this.info.round)),
-      h('div', { class: 'delay-chip' }, icon('clock'), `Задержка ${seconds(this.info.delay)}`),
-      h('p', {}, `Диктует ${this.info.narrator}`),
+      h('div', { class: 'delay-chip' }, icon(this.mode === 'free' ? 'pencil' : 'clock'),
+        this.mode === 'free' ? 'Без таймера' : `Задержка ${seconds(this.info.tier.delay)}`),
+      h('p', {}, `Диктует ${this.info.narrator}. За ответ ±${this.stake} ${points(this.stake)}.`),
     );
     await this.waitOrTap(2200, card);
     show(
@@ -214,7 +237,9 @@ class RoundSession {
         'p',
         {},
         `Голос назовёт номер ячейки, а через ${pauseWords(this.info.numberPauseMs)} — слово. Нарисуйте это слово в ячейке с таким номером. ` +
-          `После слова — задержка ${seconds(this.info.delay)}, и звучит следующий номер.`,
+          (this.mode === 'free'
+            ? 'Когда закончите рисунок, нажмите «Готово», чтобы услышать следующее слово.'
+            : `После слова — задержка ${seconds(this.info.tier.delay)}, и звучит следующий номер.`),
       ),
     );
     await this.waitOrTap(3800, card);
@@ -233,36 +258,27 @@ class RoundSession {
     card.remove();
   }
 
-  private async dictate(s: RoundSound) {
+  private async draw(s: RoundSound): Promise<boolean> {
     this.phase = 'draw';
     this.updateMenuButton();
     this.board.interactive = true;
     this.ui.tools.hidden = false;
     this.updateTools();
-    this.dictationStart = wallNow();
-    this.dictationEnd = this.dictationStart + s.dictation.duration;
-    this.track = new Track(s.dictation, this.dictationStart, (b, offset) => this.say(b, offset));
-    await this.guard(new Promise<void>((resolve) => (this.endPhase = resolve)));
+    let early = true;
+    if (this.mode === 'free') {
+      await this.drawAtOwnPace(s.dictation);
+    } else {
+      this.dictationStart = wallNow();
+      this.dictationEnd = this.dictationStart + this.info.dictationMs / 1000;
+      await this.guard(new Promise<void>((resolve) => (this.endPhase = resolve)));
+      this.track?.stop();
+      this.setHighlight(null);
+      early = await this.finalSeconds(s);
+    }
     this.endPhase = null;
-    this.track.stop();
-    this.setHighlight(null);
-  }
-
-  /** Возвращает true, если игрок нажал «Готово», не дожидаясь конца отсчёта. */
-  private async finalSeconds(s: RoundSound): Promise<boolean> {
-    this.phase = 'final';
-    // Отсчёт идёт от конца диктовки, даже если игрок в этот момент был в другом приложении.
-    const start = Math.min(wallNow(), this.dictationEnd);
-    this.finalEnd = start + FINAL_SECONDS;
-    this.track = new Track(s.time30s, start, (b, offset) => this.say(b, offset));
-    this.ui.progressBar.classList.add('final');
-    this.ui.done.hidden = false;
-    this.updateTools();
-    await this.guard(new Promise<void>((resolve) => (this.endPhase = resolve)));
-    const early = wallNow() < this.finalEnd;
-    this.endPhase = null;
-    this.track.stop();
+    this.track?.stop();
     this.track = null;
+    this.setHighlight(null);
     this.closeExitDialog();
     this.ui.soundHint.hidden = true;
     this.board.interactive = false;
@@ -271,6 +287,38 @@ class RoundSession {
     this.ui.tools.hidden = true;
     this.ui.progressBar.classList.remove('final');
     return early;
+  }
+
+  private async drawAtOwnPace(dictation: AudioBuffer) {
+    const { cells } = this.info;
+    const { done, caption, bar } = this.ui;
+    done.hidden = false;
+    for (const [i, cell] of cells.entries()) {
+      done.disabled = true;
+      caption.textContent = `Раунд ${this.info.round} · Слово ${i + 1} из ${cells.length}`;
+      bar.style.width = `${100 * i / cells.length}%`;
+      this.setHighlight(i);
+      this.board.focus(i);
+      const phrase = this.say(dictation, cell.numberStartMs / 1000, cell.phraseMs / 1000);
+      await this.guard(phrase.ended);
+      done.disabled = false;
+      await this.guard(new Promise<void>((resolve) => (this.endPhase = resolve)));
+      this.endPhase = null;
+    }
+  }
+
+  /** Возвращает true, если игрок нажал «Готово», не дожидаясь конца отсчёта. */
+  private async finalSeconds(s: RoundSound): Promise<boolean> {
+    this.phase = 'final';
+    // Отсчёт идёт от конца диктовки, даже если игрок в этот момент был в другом приложении.
+    const start = Math.min(wallNow(), this.dictationEnd);
+    this.finalEnd = start + FINAL_SECONDS;
+    this.track = new Track(s.time30s.duration, start, (offset) => this.say(s.time30s, offset));
+    this.ui.progressBar.classList.add('final');
+    this.ui.done.hidden = false;
+    this.updateTools();
+    await this.guard(new Promise<void>((resolve) => (this.endPhase = resolve)));
+    return wallNow() < this.finalEnd;
   }
 
   private async quiz(s: RoundSound, early: boolean): Promise<QuizAnswer[]> {
@@ -285,7 +333,7 @@ class RoundSession {
       'div',
       { class: 'ready alert' },
       h('div', { class: 'ready-title' }, `${title}!`),
-      h('p', {}, 'Сейчас прозвучат номера ячеек. Вспомните, что вы в них нарисовали.'),
+      h('p', {}, `Вспомните слова по своим рисункам. ${quizGoal(this.info.tier)}`),
     );
     this.root.append(banner);
     await this.guard(this.say(early ? s.quizIntroEarly : s.quizIntro).ended);
@@ -306,10 +354,10 @@ class RoundSession {
       const answer = await this.guard(reply);
       const word = this.info.cells[cell].word;
       const ok = answer !== null && isCorrect(answer, word);
-      score += ok ? 1 : -1;
+      score += ok ? this.stake : -this.stake;
       answers.push({ cell, word, answer, ok });
       audio.sfx(ok ? 'correct' : 'wrong');
-      showAnswerFeedback(this.ui, ok, word);
+      showAnswerFeedback(this.ui, ok, word, this.stake);
       this.ui.status.textContent = `Счёт: ${signed(score)}`;
       await this.waitOrTap(ok ? 1300 : 2600, this.ui.quiz);
     }
@@ -317,13 +365,24 @@ class RoundSession {
     return answers;
   }
 
+  private get stake() {
+    return this.mode === 'timed' ? this.info.tier.stake : 1;
+  }
+
   private results(answers: QuizAnswer[]): Promise<RoundExit> {
     this.phase = 'results';
     audio.playMusic();
     const correct = answers.filter((a) => a.ok).length;
-    const score = correct - (answers.length - correct);
-    progress.finishRound(this.info.round, score, correct);
+    const score = (correct - (answers.length - correct)) * this.stake;
+    const previousNext = progress.nextRound();
+    progress.finishRound(this.info, score, correct);
     const next = progress.nextRound();
+    const retry = next === this.info.round;
+    const finalWin = this.info.round === ROUNDS.length && correct >= this.info.tier.requiredCorrect;
+    const unlockedNext = previousNext === this.info.round && next !== null && next !== previousNext;
+    let title = `Итоги раунда ${this.info.round}`;
+    if (finalWin) title = 'Все раунды пройдены!';
+    else if (unlockedNext) title = `Раунд пройден! Открыт раунд ${next}`;
     this.ui.input.blur();
 
     return new Promise((resolve) => {
@@ -346,15 +405,18 @@ class RoundSession {
         h(
           'div',
           { class: 'results paper-bg' },
-          h('h1', {}, `Раунд ${this.info.round} завершён`),
-          h('div', { class: `results-score ${score < 0 ? 'neg' : 'pos'}` }, signed(score), h('small', {}, points(score))),
+          h('h1', {}, title),
+          unlockedNext || finalWin
+            ? h('p', { class: 'results-summary' }, `За раунд ${signed(score)} ${points(score)}`)
+            : h('div', { class: `results-score ${score < 0 ? 'neg' : 'pos'}` }, signed(score), h('small', {}, points(score))),
           h('p', { class: 'results-summary' }, `Верно ${correct} из ${answers.length} · всего ${progress.score} ${points(progress.score)}`),
+          retry && h('p', { class: 'results-summary' }, quizGoal(this.info.tier)),
           h('div', { class: 'results-grid' }, ...items),
           h(
             'div',
             { class: 'results-actions' },
             h('button', { class: next !== null ? 'btn btn-light' : 'btn btn-lg', onclick: () => resolve('menu') }, 'На главную'),
-            next !== null && h('button', { class: 'btn btn-lg', onclick: () => resolve(next) }, `Раунд ${next}`, icon('play')),
+            next !== null && h('button', { class: 'btn btn-lg', onclick: () => resolve(next) }, retry ? 'Попробовать ещё раз' : `Раунд ${next}`, icon('play')),
           ),
         ),
       );
@@ -395,13 +457,13 @@ class RoundSession {
   private tick = (t: number) => {
     this.raf = requestAnimationFrame(this.tick);
     const running = audio.ctx.state === 'running';
-    if (this.drawing) {
+    if (this.drawing && this.mode === 'timed') {
       // Рисование не ждёт: без звука время всё равно идёт, а голос потом догонит его.
       if (this.ui.soundHint.hidden !== running) this.ui.soundHint.hidden = running;
       const now = wallNow();
-      this.track?.sync(now);
       if (this.phase === 'draw') this.trackDictation(now);
       else this.trackFinal(now);
+      this.track?.sync(now);
     } else if (!this.paused && !running) {
       // Браузер мог остановить звук сам (звонок, переключение приложений) — тогда и игра на паузе.
       this.pause();
@@ -420,9 +482,9 @@ class RoundSession {
     return this.phase === 'draw' || this.phase === 'final';
   }
 
-  /** Пауза есть только до рисования и в опросе: рисование не ждёт, а в итогах останавливать нечего. */
+  /** Подготовку, свободное рисование и опрос можно приостановить. */
   private get pausable() {
-    return this.phase === 'ready' || this.phase === 'quiz';
+    return this.phase === 'ready' || this.phase === 'quiz' || (this.drawing && this.mode === 'free');
   }
 
   private trackDictation(now: number) {
@@ -433,8 +495,17 @@ class RoundSession {
     const ms = (now - this.dictationStart) * 1000;
     const cells = this.info.cells;
     let current = -1;
-    while (current + 1 < cells.length && cells[current + 1].numberStartMs <= ms) current++;
-    this.setHighlight(current < 0 ? null : current);
+    while (current + 1 < cells.length && cells[current + 1].timedStartMs <= ms) current++;
+    if (current >= 0 && current !== this.highlight) {
+      this.track?.stop();
+      const cell = cells[current];
+      const start = this.dictationStart + cell.timedStartMs / 1000;
+      const duration = cell.phraseMs / 1000;
+      this.track = new Track(duration, start, (offset) =>
+        this.say(this.sound!.dictation, cell.numberStartMs / 1000 + offset, duration - offset),
+      );
+      this.setHighlight(current);
+    }
     this.ui.bar.style.width = `${Math.min(100, (ms / this.info.dictationMs) * 100)}%`;
   }
 
@@ -466,6 +537,7 @@ class RoundSession {
 
   /** Ячейка, о которой голос уже договорил: пока он диктует №25, это №24, а после диктовки — №25. */
   private spokenCell(): number | null {
+    if (this.mode === 'free') return this.highlight;
     if (this.phase === 'final') return CELLS - 1;
     return this.highlight !== null && this.highlight > 0 ? this.highlight - 1 : null;
   }
@@ -486,11 +558,11 @@ class RoundSession {
     this.board.setInsets(this.ui.top.offsetHeight, bottom);
   }
 
-  /** Пока рисуют, вместо паузы — выход: диктовку остановить нельзя. */
+  /** При рисовании на время кнопка открывает диалог выхода. */
   private updateMenuButton() {
     const { menu } = this.ui;
-    menu.replaceChildren(icon(this.drawing ? 'close' : 'pause'));
-    menu.setAttribute('aria-label', this.drawing ? 'Выйти из раунда' : 'Пауза');
+    menu.replaceChildren(icon(this.pausable ? 'pause' : 'close'));
+    menu.setAttribute('aria-label', this.pausable ? 'Пауза' : 'Выйти из раунда');
   }
 
   private confirmExit() {

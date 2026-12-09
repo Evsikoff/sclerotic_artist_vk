@@ -1,4 +1,4 @@
-import { ROUNDS } from './content';
+import { ROUNDS, type RoundInfo } from './content';
 
 const KEY = 'sclerotic-artist:progress';
 
@@ -7,6 +7,8 @@ export interface RoundRecord {
   best: number;
   bestCorrect: number;
   plays: number;
+  /** В прежних сохранениях запись появлялась только у уже пройденных раундов. */
+  passed?: boolean;
 }
 
 interface Saved {
@@ -51,13 +53,18 @@ export const progress = {
     return state.rounds[round] ?? null;
   },
 
-  /** Раунды открываются по порядку: сначала обучение (раунд 0), потом первый ещё не сыгранный. */
-  nextRound(): number | null {
-    if (!this.tutorialDone) return 0;
-    return ROUNDS.find((r) => !state.rounds[r.round])?.round ?? null;
+  hasPassed(round: number): boolean {
+    const record = this.record(round);
+    return record !== null && record.passed !== false;
   },
 
-  finishRound(round: number, points: number, correct: number) {
+  /** После обучения доступен первый раунд, который ещё предстоит пройти. */
+  nextRound(): number | null {
+    if (!this.tutorialDone) return 0;
+    return ROUNDS.find((r) => !this.hasPassed(r.round))?.round ?? null;
+  },
+
+  finishRound({ round, tier }: RoundInfo, points: number, correct: number) {
     state.score += points;
     const prev = state.rounds[round];
     const better = !prev || points > prev.best;
@@ -65,6 +72,7 @@ export const progress = {
       best: better ? points : prev.best,
       bestCorrect: better ? correct : prev.bestCorrect,
       plays: (prev?.plays ?? 0) + 1,
+      passed: correct >= tier.requiredCorrect || this.hasPassed(round),
     };
     save();
   },

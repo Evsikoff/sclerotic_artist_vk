@@ -951,7 +951,7 @@ button:disabled {
 
 .delay-tiers {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   width: min(100%, 420px);
 }
@@ -966,18 +966,6 @@ button:disabled {
   background: var(--paper);
   color: var(--ink-soft);
   box-shadow: 0 4px 0 var(--accent-dark);
-}
-
-.delay-tier .icon {
-  font-size: 22px;
-  color: var(--accent);
-}
-
-.delay-tier b {
-  font-family: var(--font-hand);
-  font-size: 2.3rem;
-  line-height: 1;
-  color: var(--accent);
 }
 
 .delay-tier small {
@@ -1263,6 +1251,8 @@ button:disabled {
 /* ——— Обучающий ролик ——— */
 
 .tutorial {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   position: absolute;
   inset: 0;
   z-index: 60;
@@ -1271,9 +1261,16 @@ button:disabled {
   animation: fade-in 0.2s ease both;
 }
 
+.tutorial-note {
+  padding: 8px 14px calc(8px + var(--safe-bottom));
+  text-align: center;
+  font-size: 0.875rem;
+}
+
 .tutorial-video {
   width: 100%;
   height: 100%;
+  min-height: 0;
   object-fit: contain;
 }
 

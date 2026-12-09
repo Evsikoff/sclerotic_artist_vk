@@ -2,11 +2,11 @@ import script from '../voiceover/tutorial/script.json';
 import { isCorrect } from './answer';
 import { audio, type Voice } from './audio';
 import { Board, CELLS, PALETTES, renderThumb } from './board';
-import { delayClass, type Delay } from './content';
+import { TIERS, delayClass } from './content';
 import { askCell, buildHud, nextCellFrom, showAnswerFeedback, updateToolButtons, type Hud } from './hud';
 import { progress } from './progress';
 import type { RoundExit } from './round';
-import { h, icon, points, seconds, setScreen, signed } from './ui';
+import { h, icon, points, setScreen, signed } from './ui';
 
 /**
  * Нулевой раунд — интерактивное обучение. Пять слов, и никто не торопит: каждый шаг ждёт игрока.
@@ -23,13 +23,6 @@ const LINES: Record<LineId, string> = script.lines;
 const QUIZ_CELLS = 3;
 const NUMBER_PAUSE_MS = 1000;
 const QUIZ_FEEDBACK_MS = { ok: 1300, bad: 2600 };
-/** Раунды по задержке — для рассказа о ней в конце обучения. */
-const DELAY_TIERS: { delay: Delay; rounds: string }[] = [
-  { delay: 3, rounds: 'раунды 1–6' },
-  { delay: 2, rounds: 'раунды 7–10' },
-  { delay: 1, rounds: 'раунды 11–16' },
-];
-
 const clip = (path: string) => `${import.meta.env.BASE_URL}voiceover/tutorial/${path}`;
 const nn = (cell: number) => String(cell + 1).padStart(2, '0');
 const lineUrl = (id: LineId) => clip(`lines/${id}.mp3`);
@@ -183,16 +176,17 @@ class LessonSession {
     }
 
     // 5. Голос не ждёт: кнопка с динамиком возвращает к ячейке, о которой он договорил.
-    await this.guard(Promise.all([this.hint('no_wait'), this.wait(1500)]));
     await this.dictate(4);
     await this.moveTo(4, 'speaker', [this.ui.spoken]);
     await this.drawIn(4, 'draw_more');
 
-    // После списка — тридцать секунд и «Готово».
+    // После списка игрок сам переходит к опросу.
     this.setLit(null);
-    this.ui.status.textContent = 'Ещё 30 секунд';
+    this.ui.status.textContent = 'Рисунки готовы?';
     this.ui.done.hidden = false;
-    this.hint('final', [this.ui.done]);
+    this.stopNarrator();
+    this.showCoach('Закончили рисовать? Нажмите «Готово», чтобы перейти к отгадыванию.', true);
+    this.setTargets([this.ui.done]);
     await this.until(() => this.finished);
 
     this.setTargets([]);
@@ -260,25 +254,24 @@ class LessonSession {
     const card = h(
       'div',
       { class: 'ready lesson-card' },
-      h('div', { class: 'ready-title' }, 'Задержка'),
-      h('p', {}, LINES.delay),
+      h('div', { class: 'ready-title' }, 'Режимы игры'),
+      h('p', {}, 'Без таймера нажимайте «Готово» после каждого рисунка. В игре на время голос сам называет следующее слово.'),
       h(
         'div',
         { class: 'delay-tiers' },
-        ...DELAY_TIERS.map((t) =>
+        ...TIERS.map((t) =>
           h(
             'div',
-            { class: `delay-tier ${delayClass(t.delay)}`, 'aria-label': `Задержка ${seconds(t.delay)}, ${t.rounds}` },
-            icon('clock'),
-            h('b', {}, `${t.delay} с`),
-            h('small', {}, t.rounds),
+            { class: `delay-tier ${delayClass(t.palette)}` },
+            h('small', {}, `Раунды ${t.first}–${t.last}`),
+            h('strong', {}, t.modes === 'free' ? 'Без таймера' : `Пауза ${t.delay} с`),
+            h('small', {}, t.modes === 'choice' ? 'Можно без таймера' : t.modes === 'timed' ? 'Только на время' : 'В своём темпе'),
           ),
         ),
       ),
       next,
     );
     this.root.append(card);
-    void this.say('delay');
     await this.guard(new Promise<void>((resolve) => (next.onclick = () => resolve())));
     this.stopNarrator();
     card.remove();

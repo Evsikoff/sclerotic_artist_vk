@@ -18,7 +18,9 @@ export function showTutorial(): Promise<void> {
     const spinner = h('div', { class: 'intro-loading', hidden: true }, h('span', { class: 'spinner' }), 'Загрузка…');
     const play = h('button', { class: 'tutorial-play', hidden: true, 'aria-label': 'Смотреть' }, icon('play'));
     const skip = h('button', { class: 'tutorial-skip' }, 'Пропустить');
-    const layer = h('div', { class: 'tutorial' }, video, spinner, play, skip);
+    const note = h('p', { class: 'tutorial-note' },
+      'Ролик показывает рисование на время. Баллы за ответ в этом режиме: ±2 в раундах 5–8, ±3 в 9–12 и ±4 в 13–16.');
+    const layer = h('div', { class: 'tutorial' }, video, note, spinner, play, skip);
 
     // Без нажатия телефон может не дать включить видео со звуком: тогда ждём кнопку.
     const start = () => {

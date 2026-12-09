@@ -378,6 +378,7 @@ await page.evaluate(async () => {
 });
 await page.click('.sound-warning', { timeout: 30000 });
 await page.click('.next-card .btn');
+await page.getByRole('button', { name: /^На время/ }).click();
 await page.waitForSelector('.ready');
 for (let i = 0; i < 2; i++) {
   await sleep(350);

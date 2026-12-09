@@ -100,12 +100,12 @@ export function askCell(ui: Hud, cell: number): Promise<string | null> {
   });
 }
 
-export function showAnswerFeedback(ui: Hud, ok: boolean, word: string) {
+export function showAnswerFeedback(ui: Hud, ok: boolean, word: string, stake = 1) {
   const { dunno, feedback } = ui;
   dunno.hidden = true;
   feedback.hidden = false;
   feedback.className = `quiz-feedback ${ok ? 'ok' : 'bad'}`;
-  feedback.textContent = ok ? 'Верно! +1' : `Правильный ответ: «${word}». −1`;
+  feedback.textContent = ok ? `Верно! +${stake}` : `Правильный ответ: «${word}». −${stake}`;
 }
 
 /** Ячейка по стрелке: следующая, а с общего вида — та, что сейчас горит. */

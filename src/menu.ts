@@ -1,9 +1,9 @@
 import logoUrl from '../images/logo.png';
 import { audio } from './audio';
-import { QUIZ_SIZE, ROUNDS, delayClass, type RoundInfo } from './content';
+import { QUIZ_SIZE, ROUNDS, delayClass, paceLabel, quizGoal, type RoundInfo } from './content';
 import { progress } from './progress';
 import { showTutorial } from './tutorial';
-import { h, icon, points, seconds, setScreen, signed } from './ui';
+import { h, icon, points, setScreen, signed } from './ui';
 
 export interface MenuChoice {
   /** 0 — обучение. */
@@ -20,7 +20,7 @@ export function showMenu(): Promise<MenuChoice> {
 
     const render = () => {
       const next = progress.nextRound();
-      const played = ROUNDS.filter((r) => progress.record(r.round));
+      const played = ROUNDS.filter((r) => progress.hasPassed(r.round));
       // Пока игрок в меню, заранее качаем голос следующего раунда.
       if (next) audio.load(ROUNDS[next - 1].dictationUrl).catch(() => {});
 
@@ -91,11 +91,11 @@ function nextCard(next: number | null, playedAny: boolean, play: (round: number)
   const info = ROUNDS[next - 1];
   return h(
     'section',
-    { class: `next-card ${delayClass(info.delay)}` },
-    h('div', { class: 'next-kicker' }, playedAny ? 'Следующий раунд' : 'Первый раунд'),
+    { class: `next-card ${delayClass(info.tier.palette)}` },
+    h('div', { class: 'next-kicker' }, progress.record(next) ? 'Ещё одна попытка' : playedAny ? 'Следующий раунд' : 'Первый раунд'),
     h('h2', {}, `Раунд ${next}`),
-    h('div', { class: 'delay-chip' }, icon('clock'), `Задержка ${seconds(info.delay)}`),
-    h('p', {}, `Диктует ${info.narrator}`),
+    h('div', { class: 'delay-chip' }, icon('clock'), paceLabel(info.tier)),
+    h('p', {}, `Диктует ${info.narrator}. ${quizGoal(info.tier)}`),
     h('button', { class: 'btn btn-yellow btn-lg', onclick: () => play(next) }, icon('play'), 'Играть'),
   );
 }
@@ -104,9 +104,9 @@ function roundItem(r: RoundInfo, onReplay: () => void) {
   const record = progress.record(r.round)!;
   return h(
     'li',
-    { class: `round-item ${delayClass(r.delay)}` },
+    { class: `round-item ${delayClass(r.tier.palette)}` },
     h('div', { class: 'round-num' }, String(r.round)),
-    h('div', { class: 'round-meta' }, h('b', {}, `Раунд ${r.round}`), h('small', {}, `Задержка ${r.delay} с · ${capitalize(r.narrator)}`)),
+    h('div', { class: 'round-meta' }, h('b', {}, `Раунд ${r.round}`), h('small', {}, `${paceLabel(r.tier)} · ${capitalize(r.narrator)}`)),
     h(
       'div',
       { class: `round-result ${record.best < 0 ? 'neg' : 'pos'}` },
